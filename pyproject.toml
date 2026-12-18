@@ -1,0 +1,53 @@
+[project]
+name = "nagare"
+version = "1.618.033"
+description = "Local MCP server for Google Flow (image, video, character, and media tools)."
+readme = "README.md"
+authors = [{ name = "Shiranami Nagi" }, { name = "yoi-ka" }]
+license = { file = "LICENSE" }
+requires-python = ">=3.14"
+
+dependencies = [
+    "click>=8.1.0",
+    "httpx>=0.27.0",
+    "playwright>=1.61.0,<1.62.0",
+    "pydantic-settings>=2.5.0",
+    "mcp>=2.0.0,<3",
+    "starlette>=0.40.0",
+    "uvicorn[standard]>=0.34.0",
+]
+
+[project.scripts]
+nagare = "cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "core",
+    "auth",
+    "flow",
+    "services",
+    "cli",
+    "mcp_server",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+cache-dir = "~/.cache/ruff/nagare"
+exclude = ["archive"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "T20", "S"]
+ignore = ["E501", "S101", "S110", "S112"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core", "auth", "flow", "services", "cli", "mcp_server"]
+
+[tool.pyright]
+include = ["core", "auth", "flow", "services", "cli", "mcp_server"]
+exclude = ["archive", ".venv"]
+pythonVersion = "3.14"

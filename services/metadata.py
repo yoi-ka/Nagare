@@ -1,0 +1,206 @@
+from typing import Any, Literal
+
+from flow.schemas import (
+    IMAGE_MODEL_LABELS,
+    ImageModel,
+    ImageModelSpec,
+    ModelCatalog,
+    VideoModel,
+    VideoModelSpec,
+    VideoTier,
+    duration_choices_for,
+    image_aspect_choices,
+    image_reference_cap_for,
+    max_duration_for,
+    video_aspect_choices,
+    video_reference_cap_for,
+)
+
+Value = Literal["yes", "no", "partial", "unknown"]
+Entry = tuple[Value, str]
+
+SCHEMA_VERSION = 1
+
+GENERATE_IMAGE = "generate.image"
+GENERATE_VIDEO = "generate.video"
+SUBMIT_NO_WAIT = "submit.no_wait"
+UPLOAD = "upload"
+
+_VIDEO_CLI_ASPECTS: tuple[str, ...] = ("9:16", "16:9")
+
+_IMAGE_NOTE = (
+    "Supports text-to-image, image-to-image from local files "
+    "(with @Character mentions), and same-project image references."
+)
+_VIDEO_NOTE = (
+    "Supports text-to-video, image-to-video from a local initial frame, "
+    "reference-to-video, single-clip edit, and single-segment extend."
+)
+_CREDIT_CAP_NOTE = "Billed video operations support max_credits pre-submit quote caps."
+_UPLOAD_NOTE = (
+    "Generate tools upload local reference paths automatically; "
+    "uploaded IDs work as references in the same project."
+)
+_NO_SPEND = "No-spend mode (NAGARE_NO_SPEND): generate tools are not registered."
+
+_FIXED: dict[str, Entry] = {
+    SUBMIT_NO_WAIT: (
+        "partial",
+        "wait=false on generate tools returns a task id polled via tasks/get.",
+    ),
+    "status": ("partial", "tasks/get reports a wait=false task."),
+    "wait": (
+        "partial",
+        "tasks/get returns the result once a wait=false task finishes.",
+    ),
+    "download": (
+        "partial",
+        "Generation tools download on completion; download_media recovers failed clips.",
+    ),
+    "abort.local": (
+        "partial",
+        "tasks/cancel aborts a queued wait=false job; accepted generations may still be charged.",
+    ),
+    "cancel.server": ("no", "Nagare cannot cancel a generation Flow already accepted."),
+    "idempotent_submit": (
+        "no",
+        "A retried submit is a new generation and may be charged again.",
+    ),
+    "reconcile": ("no", "No per-id reconcile tool."),
+    "credits.balance": (
+        "partial",
+        "get_credits reads Flow video-credit balance.",
+    ),
+}
+
+
+def build_catalog() -> dict[str, Any]:
+    """组装图像与视频模型及宽高比目录。"""
+    image_models = [
+        {
+            "name": m.value,
+            "label": IMAGE_MODEL_LABELS[m],
+            "ref_cap": image_reference_cap_for(m),
+            "default": m is ImageModel.BELUGA_THINKING_MED,
+        }
+        for m in ImageModel
+    ]
+    image_aspects = [
+        {"ratio": ratio, "wire": wire}
+        for ratio, wire in image_aspect_choices().items()
+    ]
+    video_models = [
+        {
+            "name": m.value,
+            "ref_cap": video_reference_cap_for(m),
+            "max_duration": max_duration_for(m),
+            "durations": list(duration_choices_for(m)),
+        }
+        for m in VideoModel
+    ]
+    video_aspects = [
+        {"ratio": ratio, "wire": wire}
+        for ratio, wire in video_aspect_choices().items()
+        if ratio in _VIDEO_CLI_ASPECTS
+    ]
+    return {
+        "source": "static",
+        "image": {"models": image_models, "aspects": image_aspects},
+        "video": {
+            "models": video_models,
+            "aspects": video_aspects,
+            "tiers": [t.value for t in VideoTier],
+        },
+    }
+
+
+def _live_image_entry(spec: ImageModelSpec) -> dict[str, Any]:
+    return {
+        "name": spec.wire_key,
+        "family": spec.family_id,
+        "label": spec.label,
+        "enabled": spec.enabled,
+        "default": spec.is_default,
+        "ref_cap": spec.ref_cap,
+        "resolutions": list(spec.resolutions),
+        "thinking_levels": list(spec.thinking_levels),
+        "default_thinking_level": spec.default_thinking_level,
+        "credits": {str(k): v for k, v in spec.tier_credits.items()},
+    }
+
+
+def _live_video_entry(spec: VideoModelSpec) -> dict[str, Any]:
+    return {
+        "name": spec.family_id,
+        "label": spec.label,
+        "enabled": spec.enabled,
+        "default": spec.is_default,
+        "modes": list(spec.modes),
+        "ref_cap": spec.ref_cap,
+        "durations": list(spec.durations),
+        "max_duration": max(spec.durations) if spec.durations else None,
+        "resolutions": list(spec.resolutions),
+        "variant_count": len(spec.variants),
+    }
+
+
+def build_catalog_from_live(catalog: ModelCatalog) -> dict[str, Any]:
+    """将实时解析的 ``HTrJv`` 目录格式化为对外输出结构。"""
+    image_aspects = [
+        {"ratio": ratio, "wire": wire}
+        for ratio, wire in image_aspect_choices().items()
+    ]
+    video_aspects = [
+        {"ratio": ratio, "wire": wire}
+        for ratio, wire in video_aspect_choices().items()
+        if ratio in _VIDEO_CLI_ASPECTS
+    ]
+    return {
+        "source": catalog.source,
+        "image": {
+            "default": catalog.default_image_family,
+            "models": [_live_image_entry(m) for m in catalog.image_models],
+            "upsamplers": [_live_image_entry(m) for m in catalog.image_upsamplers],
+            "aspects": image_aspects,
+        },
+        "video": {
+            "default": catalog.default_video_family,
+            "models": [_live_video_entry(m) for m in catalog.video_models],
+            "upsamplers": [_live_video_entry(m) for m in catalog.video_upsamplers],
+            "aspects": video_aspects,
+            "tiers": [t.value for t in VideoTier],
+        },
+    }
+
+
+def build_capabilities(*, no_spend: bool = False) -> dict[str, Any]:
+    """生成给定 no_spend 状态下的能力矩阵。"""
+    entries: dict[str, Entry] = {
+        GENERATE_IMAGE: ("partial", _IMAGE_NOTE),
+        GENERATE_VIDEO: ("partial", f"{_VIDEO_NOTE} {_CREDIT_CAP_NOTE}"),
+        **_FIXED,
+    }
+    entries[UPLOAD] = ("partial", _UPLOAD_NOTE)
+    if no_spend:
+        for key in (GENERATE_IMAGE, GENERATE_VIDEO, SUBMIT_NO_WAIT):
+            entries[key] = ("no", _NO_SPEND)
+    order = (
+        GENERATE_IMAGE,
+        GENERATE_VIDEO,
+        SUBMIT_NO_WAIT,
+        "status",
+        "wait",
+        "download",
+    )
+    keys = [*order, UPLOAD, *(k for k in _FIXED if k not in order)]
+    return {
+        "schema": SCHEMA_VERSION,
+        "adapter": "flow-browser",
+        "host": "flow.google.com",
+        "capabilities": {key: entries[key][0] for key in keys},
+        "notes": {key: entries[key][1] for key in keys},
+    }
+
+
+def current_capabilities(*, no_spend: bool = False) -> dict[str, Any]:
+    return build_capabilities(no_spend=no_spend)

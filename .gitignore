@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+
+.vscode/
+
+.env
+profile_*/
+*.har
+tmp/
+archive/
+AGENTS.md

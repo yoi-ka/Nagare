@@ -1,0 +1,136 @@
+# Nagare
+
+Google Flow（`flow.google.com`）本地 MCP 服务，支持图像 / 视频生成、角色管理与媒体库操作。
+
+> **前置依赖**：[uv](https://docs.astral.sh/uv/)（会自动按 `.python-version` 拉取 Python 3.14）、本机 Chrome 或 Edge 浏览器，以及可访问 `flow.google.com` 的 Google 账号。
+
+## 安装与快速开始
+
+```bash
+uv sync
+uv run nagare login
+uv run nagare serve
+```
+
+1. `uv run nagare login` 会拉起系统 Chrome，**需要人工在弹出的窗口中完成 Google 登录并进入 Flow 编辑器**（Agent 无法代劳这一步）；检测到工作区就绪后会自动保存登录态并关闭窗口。
+2. `uv run nagare serve` 启动 Streamable HTTP 服务（默认 `http://127.0.0.1:2050/mcp`）；若改用 stdio 模式让客户端直接拉起进程，跳过 `serve` 即可。
+
+## 接入 MCP 客户端
+
+**stdio 模式**（推荐，无需常驻守护进程）：
+
+```json
+{
+  "mcpServers": {
+    "nagare": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/Nagare", "nagare", "mcp", "run"]
+    }
+  }
+}
+```
+
+**Streamable HTTP 模式**（先执行 `uv run nagare serve`）：
+
+```json
+{
+  "mcpServers": {
+    "nagare": {
+      "url": "http://127.0.0.1:2050/mcp"
+    }
+  }
+}
+```
+
+- 非回环地址启动（`--host` 非 `127.0.0.1`）时必须设置环境变量 `NAGARE_DAEMON_TOKEN`，客户端请求需携带 `Authorization: Bearer <token>`。
+- **验证连通**：接入后先调用 `auth_status`（返回 `"status": "authenticated"` 即就绪），再调用 `list_models` 查看当前账号可用的模型、分辨率、时长与积分消耗。
+
+## 可用 MCP 工具
+
+| 类别 | 工具 |
+| --- | --- |
+| 图像 | `generate_image`、`upscale_image`、`image_svg`、`image_layers` |
+| 视频 | `generate_video`、`extend_video`、`edit_video`、`upscale_video` |
+| 角色 | `character_list`、`character_show`、`character_create`、`character_voices` |
+| 媒体与项目 | `download_media`、`media_trash`、`media_restore`、`project` |
+| 状态与目录 | `auth_status`、`get_credits`、`list_models` |
+
+## 配置（`config.json`）
+
+默认使用**独立托管浏览器 + 系统 Chrome + 无头运行**（无须手开 Chrome 调试端口），配置文件固定位于数据目录下的 `config.json`（参考模板 [`config.example.json`](config.example.json)）。
+
+示例：
+
+```json
+{
+  "default_profile": "default",
+  "browser": {
+    "cdp_url": null,
+    "channel": "chrome",
+    "visibility": "auto"
+  },
+  "profiles": {
+    "default": {
+      "project": "<your-flow-project-id>"
+    }
+  }
+}
+```
+
+### 多账号与 Profile 对应关系
+
+- `uv run nagare login --profile <name>` 会在数据目录下创建 `profile_<name>/`（省略 `--profile` 时默认为 `default`）。
+- `config.json` 中的 `profiles.<name>` 按目录代号 `<name>` 匹配，与登录时使用的 Google 邮箱后缀无关。
+- 本地仅有 1 个 `profile_*` 目录时可省略 `default_profile`；存在 2 个及以上时需在 `config.json` 指定 `default_profile`（或 `NAGARE_PROFILE`），或在每次工具调用时传入 `profile`。
+
+### 主要字段说明
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `default_profile` | `null` | 默认使用的账号 profile 名称（仅存在 1 个本地 profile 时可省略） |
+| `output_dir` | `~/Downloads/nagare` | 图片与视频默认下载根目录 |
+| `port` | `2050` | `nagare serve` 监听端口 |
+| `max_credits` | `null` | 全局单次视频任务积分上限 |
+| `concurrency` | `1` | 页面池并发数（1–16） |
+| `browser.cdp_url` | `null` | 填写已开启 `--remote-debugging-port` 的 Chrome CDP 地址（如 `"http://127.0.0.1:9222"`）可接管该浏览器实例 |
+| `browser.channel` | `"chrome"` | 浏览器通道（如 `"chrome"` / `"msedge"`）；设为 `null` 回退 Playwright 内置 Chromium |
+| `browser.visibility` | `"auto"` | `auto`（无头优先，被拒自动切屏外有头重试）/ `headless` / `headed` |
+| `browser.proxy` | `null` | 显式代理（`http://host:port`、`https://host:port` 或 `socks5://host:port`） |
+| `browser.window_position` | `"-30000,-30000"` | 有头重试时的窗口坐标 |
+| `browser.engine` | `"playwright"` | `playwright` 或 `patchright` |
+| `profiles.<name>.project` | `null` | 该账号默认使用的 Flow 项目 UUID |
+| `profiles.<name>.max_credits` | `null` | 覆盖该账号的单次视频积分上限 |
+| `profiles.<name>.proxy` | `null` | 覆盖该账号使用的浏览器代理 |
+
+### 浏览器通道选择
+
+- 默认直接调用本机已安装的 Chrome（`browser.channel = "chrome"`），无需额外下载 Playwright 浏览器。
+- 未安装 Chrome 时，可在 `config.json` 将 `browser.channel` 改为 `"msedge"`（Windows 自带 Edge）。
+- 设为 `null` 可回退到 Playwright 内置 Chromium，但**不会自动下载**，需先手动执行 `uv run playwright install chromium`（内置 Chromium 在 Google 登录与风控上通常不如系统 Chrome/Edge 稳）。
+- 切换 `channel` 后请勿复用旧浏览器创建的同一 profile 目录（Windows 上 Cookie 加密与浏览器绑定），建议更换 `--profile` 名称或删掉旧 profile 后重新 `uv run nagare login`。
+
+### 环境变量覆写
+
+进程环境变量（`NAGARE_*`）优先级高于 `config.json`，适合临时覆盖或敏感配置：
+
+- `NAGARE_HOME`：覆盖数据目录根路径
+- `NAGARE_PROFILE` / `NAGARE_PROJECT` / `NAGARE_MAX_CREDITS` / `NAGARE_BROWSER_PROXY`：临时覆盖当前账号或项目配置
+- `NAGARE_BROWSER_CDP_URL` / `NAGARE_BROWSER_CHANNEL` / `NAGARE_BROWSER_VISIBILITY`：临时覆盖浏览器连接与可见性（设为 `none` 可关闭）
+- `NAGARE_DAEMON_TOKEN`：`nagare serve --host` 绑定非 `127.0.0.1` 时强制要求的服务端鉴权令牌
+
+## 目录结构
+
+- `core/`：配置、错误码、脱敏、路径与日志诊断
+- `auth/`：Google 会话校验、浏览器与 Profile 锁管理
+- `flow/`：Flow 协议层（`schemas/`、`protocol/`、`browser/`、`http/`、`client/`）
+- `services/`：功能总入口（`flow_service.py`）、内存任务调度与参考图上传缓存（`cache.db`）
+- `cli/`：登录、服务与 MCP 启动入口（`login` / `serve` / `mcp run`）
+- `mcp_server/`：MCP 服务与 `tools/` 工具模块（避开第三方 `mcp` 包名冲突）
+
+## 致谢
+
+基于上游开源项目 [ffroliva/gflow-cli](https://github.com/ffroliva/gflow-cli) 演进与精简。
+
+## 许可证
+
+本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（仅限非商业用途）。版权及上游 MIT 许可声明见 [NOTICE](NOTICE)。

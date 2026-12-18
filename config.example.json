@@ -1,0 +1,21 @@
+{
+  "default_profile": "default",
+  "output_dir": "~/Downloads/nagare",
+  "port": 2050,
+  "max_credits": 10,
+  "browser": {
+    "cdp_url": null,
+    "channel": "chrome",
+    "visibility": "auto",
+    "engine": "playwright",
+    "proxy": null,
+    "window_position": "-30000,-30000"
+  },
+  "profiles": {
+    "default": {
+      "project": null,
+      "max_credits": null,
+      "proxy": null
+    }
+  }
+}
