@@ -3,6 +3,8 @@ import json
 import logging
 import sys
 from datetime import UTC, datetime
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any
 
 from .config import (
@@ -41,6 +43,11 @@ _log_ctx: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar
 )
 _json_mode: bool = False
 
+_LOG_MAX_BYTES = 10 * 1024 * 1024  # 单文件 10 MiB 上限
+_LOG_BACKUP_COUNT = 5
+_MAIN_LOG_FILENAME = "nagare.log"
+_ERROR_LOG_FILENAME = "error.log"
+
 
 class _StderrHandler(logging.Handler):
 
@@ -55,6 +62,10 @@ class _StderrHandler(logging.Handler):
 
 
 class _UnifiedFormatter(logging.Formatter):
+
+    def __init__(self, *, include_date: bool = False) -> None:
+        super().__init__()
+        self._time_fmt = "%Y-%m-%d %H:%M:%S" if include_date else "%H:%M:%S"
 
     def format(self, record: logging.LogRecord) -> str:
         fields = getattr(record, "_nagare_fields", None)
@@ -77,7 +88,7 @@ class _UnifiedFormatter(logging.Formatter):
                 payload["exc"] = self.formatException(record.exc_info)
             return json.dumps(payload, default=str, ensure_ascii=False)
 
-        ts = datetime.now().strftime("%H:%M:%S")
+        ts = datetime.now().strftime(self._time_fmt)
         extra = " ".join(f"{k}={v!r}" for k, v in fields.items()) if fields else ""
         line = f"{ts} [{record.levelname}] {message}" + (f" {extra}" if extra else "")
         if record.exc_info:
@@ -86,15 +97,17 @@ class _UnifiedFormatter(logging.Formatter):
 
 
 _handler = _StderrHandler()
-_handler.setFormatter(_UnifiedFormatter())
+_handler.setFormatter(_UnifiedFormatter(include_date=False))
+_file_formatter = _UnifiedFormatter(include_date=True)
+_file_handlers: list[logging.Handler] = []
 
 _root_logger = logging.getLogger()
 if not _root_logger.handlers:
     _root_logger.addHandler(_handler)
-    _root_logger.setLevel(logging.WARNING)
+    _root_logger.setLevel(logging.INFO)
 
 _base_logger = logging.getLogger("nagare")
-_base_logger.setLevel(logging.WARNING)
+_base_logger.setLevel(logging.INFO)
 
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
@@ -128,13 +141,41 @@ def resolves_to_json(fmt: LogFormat) -> bool:
 
 
 def configure_logging(
-    log_format: LogFormat = LogFormat.TEXT, log_level: LogLevel = LogLevel.WARNING
+    log_format: LogFormat = LogFormat.TEXT,
+    log_level: LogLevel = LogLevel.INFO,
+    *,
+    log_dir: Path | None = None,
 ) -> None:
     global _json_mode
     _json_mode = resolves_to_json(log_format)
     level = _LEVELS[log_level]
+    for old_handler in _file_handlers:
+        old_handler.close()
+    _file_handlers.clear()
+    handlers: list[logging.Handler] = [_handler]
+    if log_dir is not None:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        main_handler = RotatingFileHandler(
+            log_dir / _MAIN_LOG_FILENAME,
+            maxBytes=_LOG_MAX_BYTES,
+            backupCount=_LOG_BACKUP_COUNT,
+            encoding="utf-8",
+            delay=True,
+        )
+        main_handler.setFormatter(_file_formatter)
+        error_handler = RotatingFileHandler(
+            log_dir / _ERROR_LOG_FILENAME,
+            maxBytes=_LOG_MAX_BYTES,
+            backupCount=_LOG_BACKUP_COUNT,
+            encoding="utf-8",
+            delay=True,
+        )
+        error_handler.setLevel(logging.WARNING)
+        error_handler.setFormatter(_file_formatter)
+        _file_handlers.extend((main_handler, error_handler))
+        handlers.extend((main_handler, error_handler))
     root = logging.getLogger()
-    root.handlers[:] = [_handler]
+    root.handlers[:] = handlers
     root.setLevel(level)
     _base_logger.setLevel(level)
 

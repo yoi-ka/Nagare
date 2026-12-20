@@ -15,6 +15,7 @@ from core import (
     clear_contextvars,
     configure_logging,
     get_settings,
+    logs_dir,
     reset_settings,
     set_log_level,
 )
@@ -39,7 +40,11 @@ def main(ctx: click.Context, verbose: bool) -> None:
         msg = first.get("msg", "invalid value").removeprefix("Value error, ")
         click.echo(f"Configuration error: NAGARE_{field.upper()} — {msg}", err=True)
         sys.exit(11)
-    configure_logging(settings.log_format, settings.log_level)
+    configure_logging(
+        settings.log_format,
+        settings.log_level,
+        log_dir=logs_dir(settings.home),
+    )
     clear_contextvars()
     bind_contextvars(correlation_id=str(uuid.uuid4()))
     if verbose:

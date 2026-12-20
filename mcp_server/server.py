@@ -251,8 +251,6 @@ class _AccessLogMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
         self._log = logging.getLogger("nagare.http")
-        if self._log.level == logging.NOTSET:
-            self._log.setLevel(logging.INFO)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -530,8 +528,6 @@ async def run_http(host: str = "127.0.0.1", port: int = DEFAULT_PORT) -> None:
     sockets = _bind_listen_sockets(host, port)
     try:
         server_log = logging.getLogger("nagare.server")
-        if server_log.level == logging.NOTSET:
-            server_log.setLevel(logging.INFO)
         server_log.info(
             f"Nagare MCP server listening on http://{host}:{port}{HTTP_PATH}"
         )

@@ -237,7 +237,7 @@ class Settings(BaseSettings):
     jitter_range: str | None = None
     har_path: Path | None = None
     debug_traceback: bool = False
-    log_level: LogLevel = LogLevel.WARNING
+    log_level: LogLevel = LogLevel.INFO
     log_format: LogFormat = LogFormat.TEXT
     daemon_token: SecretStr | None = None
     port: int = Field(default=DEFAULT_PORT, ge=1, le=65535)

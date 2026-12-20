@@ -50,6 +50,10 @@ def locks_dir(home: Path) -> Path:
     return home / "locks"
 
 
+def logs_dir(home: Path) -> Path:
+    return home / "logs"
+
+
 def validate_job_id(job_id: str) -> str:
     if not _SAFE_ID_RE.match(job_id):
         msg = f"Unsafe job_id returned by API: {job_id!r}"
