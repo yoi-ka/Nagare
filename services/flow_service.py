@@ -44,6 +44,7 @@ from .credits import inspect_profile as inspect_credit_profile
 from .generation import slugify_project_name
 from .media_recovery import download_media as recover_media_service
 from .media_trash import restore_media_service, trash_media_service
+from .mentions import parse_mentions
 from .metadata import (
     build_catalog,
     build_catalog_from_live,
@@ -496,11 +497,19 @@ async def generate_video(  # noqa: PLR0913
     output_file: Path | str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
+    video_mode = VideoMode(mode)
+    if video_mode is VideoMode.I2V and parse_mentions(prompt):
+        raise ConfigurationError(
+            detail="i2v mode does not support @Name mentions in prompt.",
+            remediation_hint=(
+                "Remove @Name and describe the subject visually, or use mode='r2v'."
+            ),
+        )
     resolved = resolve_profile(profile)
     cached_catalog = get_cached_catalog(resolved)
     req = GenerateVideoRequest(
         prompt=prompt,
-        mode=VideoMode(mode),
+        mode=video_mode,
         aspect=VideoAspect.from_cli(aspect),
         tier=VideoTier.FAST,
         model=resolve_video_model(model, catalog=cached_catalog) if model else None,

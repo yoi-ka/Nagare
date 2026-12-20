@@ -3,7 +3,7 @@ name = "nagare"
 version = "1.618.033"
 description = "Local MCP server for Google Flow (image, video, character, and media tools)."
 readme = "README.md"
-authors = [{ name = "Shiranami Nagi" }, { name = "yoi-ka" }]
+authors = [{ name = "Shiranami Nagi" }, { name = "Yoika" }]
 license = { file = "LICENSE" }
 requires-python = ">=3.14"
 
