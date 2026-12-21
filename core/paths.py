@@ -83,6 +83,10 @@ def video_output_dir(output_dir: Path, on: date | None = None) -> Path:
     return output_dir / "videos" / (on or date.today()).isoformat()
 
 
+def music_output_dir(output_dir: Path, on: date | None = None) -> Path:
+    return output_dir / "music" / (on or date.today()).isoformat()
+
+
 def extend_output_path(output_dir: Path, *, media_id: str) -> Path:
     path = video_output_dir(output_dir) / f"{media_id}_extend.mp4"
     return (

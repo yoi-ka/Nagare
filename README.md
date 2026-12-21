@@ -1,6 +1,6 @@
 # Nagare
 
-Google Flow（`flow.google.com`）本地 MCP 服务，支持图像 / 视频生成、角色管理与媒体库操作。
+Google Flow（`flow.google.com`）与 Flow Music（`flowmusic.app`）本地 MCP 服务，支持图像 / 视频 / 音乐生成、角色管理与媒体库操作。
 
 > **前置依赖**：[uv](https://docs.astral.sh/uv/)（会自动按 `.python-version` 拉取 Python 3.14）、本机 Chrome 或 Edge 浏览器，以及可访问 `flow.google.com` 的 Google 账号。
 
@@ -9,11 +9,13 @@ Google Flow（`flow.google.com`）本地 MCP 服务，支持图像 / 视频生�
 ```bash
 uv sync
 uv run nagare login
+uv run nagare login --music   # 可选：接入 Flow Music（Lyria）
 uv run nagare serve
 ```
 
 1. `uv run nagare login` 会拉起系统 Chrome，**需要人工在弹出的窗口中完成 Google 登录并进入 Flow 编辑器**（Agent 无法代劳这一步）；检测到工作区就绪后会自动保存登录态并关闭窗口。
-2. `uv run nagare serve` 启动 Streamable HTTP 服务（默认 `http://127.0.0.1:2050/mcp`）；若改用 stdio 模式让客户端直接拉起进程，跳过 `serve` 即可。
+2. 如需使用音乐生成，`uv run nagare login --music` 会完成一次 `flowmusic.app` 授权并保存 `music_session.json`，后续生歌、查积分与续期均走纯 HTTP 直连，无需再拉起 Chrome。
+3. `uv run nagare serve` 启动 Streamable HTTP 服务（默认 `http://127.0.0.1:2050/mcp`）；若改用 stdio 模式让客户端直接拉起进程，跳过 `serve` 即可。
 
 ## 接入 MCP 客户端
 
@@ -51,6 +53,7 @@ uv run nagare serve
 | --- | --- |
 | 图像 | `generate_image`、`upscale_image`、`image_svg`、`image_layers` |
 | 视频 | `generate_video`、`extend_video`、`edit_video`、`upscale_video` |
+| 音乐 | `generate_music`、`edit_music`、`music_stems`、`music_clips` |
 | 角色 | `character_list`、`character_show`、`character_create`、`character_voices` |
 | 媒体与项目 | `download_media`、`media_trash`、`media_restore`、`project` |
 | 状态与目录 | `auth_status`、`get_credits`、`list_models` |
@@ -88,7 +91,7 @@ uv run nagare serve
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
 | `default_profile` | `null` | 默认使用的账号 profile 名称（仅存在 1 个本地 profile 时可省略） |
-| `output_dir` | `~/Downloads/nagare` | 图片与视频默认下载根目录 |
+| `output_dir` | `~/Downloads/nagare` | 图片、视频与音乐默认下载根目录 |
 | `port` | `2050` | `nagare serve` 监听端口 |
 | `max_credits` | `null` | 全局单次视频任务积分上限 |
 | `concurrency` | `1` | 页面池并发数（1–16） |
@@ -123,13 +126,14 @@ uv run nagare serve
 - `core/`：配置、错误码、脱敏、路径与日志诊断
 - `auth/`：Google 会话校验、浏览器与 Profile 锁管理
 - `flow/`：Flow 协议层（`schemas/`、`protocol/`、`browser/`、`http/`、`client/`）
-- `services/`：功能总入口（`flow_service.py`）、内存任务调度与参考图上传缓存（`cache.db`）
+- `music/`：Flow Music（Lyria）纯异步 REST/SSE 与 Supabase 会话管理
+- `services/`：功能总入口（`flow_service.py`、`music_service.py`）、内存任务调度与参考图上传缓存（`cache.db`）
 - `cli/`：登录、服务与 MCP 启动入口（`login` / `serve` / `mcp run`）
 - `mcp_server/`：MCP 服务与 `tools/` 工具模块（避开第三方 `mcp` 包名冲突）
 
 ## 致谢
 
-基于上游开源项目 [ffroliva/gflow-cli](https://github.com/ffroliva/gflow-cli) 演进与精简。
+基于上游开源项目 [ffroliva/gflow-cli](https://github.com/ffroliva/gflow-cli) 演进与精简；Flow Music 协议与会话实现参考 [JvanLeeuwen4/flowmusic-cli](https://github.com/JvanLeeuwen4/flowmusic-cli)。
 
 ## 许可证
 

@@ -47,6 +47,11 @@ _SECRET_TEXT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "<redacted:secret>",
     ),
+    # Supabase Auth Cookie 键值对（Flow Music）
+    (
+        re.compile(r"sb-sb-auth-token(?:\.\d+)?\s*=\s*\S+", re.IGNORECASE),
+        "<redacted:secret>",
+    ),
     # batchexecute 表单/查询字段 at / f.sid
     (re.compile(r"(?<![\w.])(at|f\.sid)=[^&\s]+"), r"\1=<redacted:secret>"),
     # 账号邮箱（排除路径中的 @）
@@ -98,7 +103,15 @@ def redact_metadata(value: Any) -> Any:
         d = cast("dict[str, Any]", value)
         for key, item in d.items():
             lowered: str = key.lower()
-            if lowered in {"token", "recaptchatoken", "sessionid", "session_id"}:
+            if lowered in {
+                "token",
+                "recaptchatoken",
+                "sessionid",
+                "session_id",
+                "access_token",
+                "refresh_token",
+                "apikey",
+            }:
                 out[key] = _REDACTED_TOKEN
             elif lowered in {"authorization", "cookie", "set-cookie"}:
                 out[key] = "<redacted:secret>"

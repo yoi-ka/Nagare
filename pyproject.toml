@@ -1,7 +1,7 @@
 [project]
 name = "nagare"
 version = "1.618.033"
-description = "Local MCP server for Google Flow (image, video, character, and media tools)."
+description = "Local MCP server for Google Flow and Flow Music (image, video, music, character, and media tools)."
 readme = "README.md"
 authors = [{ name = "Shiranami Nagi" }, { name = "Yoika" }]
 license = { file = "LICENSE" }
@@ -29,6 +29,7 @@ packages = [
     "core",
     "auth",
     "flow",
+    "music",
     "services",
     "cli",
     "mcp_server",
@@ -45,9 +46,9 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "T20", "S"]
 ignore = ["E501", "S101", "S110", "S112"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "auth", "flow", "services", "cli", "mcp_server"]
+known-first-party = ["core", "auth", "flow", "music", "services", "cli", "mcp_server"]
 
 [tool.pyright]
-include = ["core", "auth", "flow", "services", "cli", "mcp_server"]
+include = ["core", "auth", "flow", "music", "services", "cli", "mcp_server"]
 exclude = ["archive", ".venv"]
 pythonVersion = "3.14"

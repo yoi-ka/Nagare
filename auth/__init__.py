@@ -20,6 +20,7 @@ from .profile_store import (
     list_profiles,
     profile_dir,
     read_account_file,
+    require_in_home,
     resolve_profile,
     status,
 )
@@ -53,6 +54,7 @@ __all__ = [
     "profile_in_use_error",
     "read_account_file",
     "renew_profile",
+    "require_in_home",
     "resolve_profile",
     "status",
     "verify_flow_profile",

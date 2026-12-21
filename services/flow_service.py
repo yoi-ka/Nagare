@@ -39,6 +39,7 @@ from flow.schemas import (
     resolve_video_model,
 )
 
+from . import music_service
 from .credits import inspect_all_profiles as inspect_all_credit_profiles
 from .credits import inspect_profile as inspect_credit_profile
 from .generation import slugify_project_name
@@ -134,14 +135,17 @@ async def fetch_model_catalog(
 async def list_models(
     *, profile: str | None = None, refresh: bool = False
 ) -> dict[str, Any]:
-    """返回模型目录（优先实时 HTrJv 目录，失败时回退静态目录）。"""
+    """返回模型目录（优先实时 HTrJv 目录，失败时回退静态目录；已登录时附带音乐模型）。"""
+    resolved = resolve_profile(profile)
     try:
-        catalog = await fetch_model_catalog(profile=profile, refresh=refresh)
-        return build_catalog_from_live(catalog)
+        catalog = await fetch_model_catalog(profile=resolved, refresh=refresh)
+        result = build_catalog_from_live(catalog)
     except Exception as exc:  # noqa: BLE001
-        static = build_catalog()
-        static["live_error"] = f"{type(exc).__name__}: {exc}"
-        return static
+        result = build_catalog()
+        result["live_error"] = f"{type(exc).__name__}: {exc}"
+    if (music_models := await music_service.music_models_optional(profile=resolved)) is not None:
+        result["music_models"] = music_models
+    return result
 
 
 def capabilities(*, no_spend: bool = False) -> dict[str, Any]:
@@ -158,12 +162,16 @@ async def get_credits(
         return await inspect_all_credit_profiles(refresh=refresh)
     resolved = resolve_profile(profile)
     async with profile_lock(resolved):
-        return await inspect_credit_profile(resolved, refresh=refresh)
+        result = await inspect_credit_profile(resolved, refresh=refresh)
+    if (music_credits := await music_service.music_credits_optional(profile=resolved)) is not None:
+        result["music_credits"] = music_credits
+    return result
 
 
 async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
     resolved = resolve_profile(profile)
     profile_dir = auth.profile_dir(resolved)
+    music = await music_service.music_auth_status(profile=resolved)
     if get_settings().browser_cdp_url:
         async with profile_lock(resolved):
             async with FlowApiClient(profile_dir=profile_dir) as client:
@@ -173,6 +181,7 @@ async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
             "profile": resolved,
             "user_email": None,
             "credits": info.credits,
+            "music": music,
         }
 
     status = await auth.verify_flow_profile(profile_dir, source="service")
@@ -181,6 +190,7 @@ async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
             "status": "authenticated",
             "profile": resolved,
             "user_email": status.user_email,
+            "music": music,
         }
 
     error = _auth_status_error(status) or {
@@ -192,6 +202,7 @@ async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
     return {
         "status": status.outcome.value,
         "profile": resolved,
+        "music": music,
         "error": error,
     }
 

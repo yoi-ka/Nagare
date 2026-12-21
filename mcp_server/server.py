@@ -152,6 +152,9 @@ SPEND_TOOLS = (
     "upscale_video",
     "extend_video",
     "edit_video",
+    "generate_music",
+    "edit_music",
+    "music_stems",
 )
 
 # 跨进程锁等待秒数（MCP 客户端无法像人工那样立即重试）

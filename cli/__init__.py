@@ -91,12 +91,29 @@ def serve(port: int | None, host: str, profile: str | None, no_spend: bool) -> N
 
 @main.command()
 @click.option("--profile", default=None, help="Profile name to sign into.")
-def login(profile: str | None) -> None:
-    """Open Chrome to sign into Google Flow and save the local profile."""
+@click.option(
+    "--music",
+    is_flag=True,
+    help="Sign into Google Flow Music (flowmusic.app) instead of Flow.",
+)
+def login(profile: str | None, music: bool) -> None:
+    """Open Chrome to sign into Google Flow or Flow Music and save the session."""
     import auth
 
     target = profile or get_settings().profile or "default"
-    asyncio.run(auth.login(name=target))
+    if not music:
+        asyncio.run(auth.login(name=target))
+        return
+
+    from core import GFlowError, exit_code_for
+    from music import login_music_profile
+
+    proxy = get_settings().proxy_for(target)
+    try:
+        asyncio.run(login_music_profile(auth.profile_dir(target), proxy=proxy))
+    except GFlowError as exc:
+        click.echo(f"Error: {exc.detail or exc.title}", err=True)
+        sys.exit(exit_code_for(exc))
 
 
 @main.group()

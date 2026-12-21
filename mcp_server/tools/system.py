@@ -22,7 +22,7 @@ from ._common import (
     name="list_models",
     description=(
         "List available image, video, and upscaler models (defaults, aspects, reference caps, "
-        "durations, resolutions, thinking levels, credit costs)."
+        "durations, resolutions, thinking levels, credit costs). Includes music_models when Flow Music is signed in."
     ),
 )
 @guarded
@@ -41,7 +41,7 @@ async def list_models(
     name="get_credits",
     description=(
         "Read credit balance for one profile or all_profiles=true. "
-        "Set refresh=true to renew an expired session."
+        "Set refresh=true to renew an expired session. Includes music_credits when Flow Music is signed in."
     ),
 )
 @guarded
@@ -63,7 +63,7 @@ async def get_credits(
     name="auth_status",
     description=(
         "Non-interactive session health check. "
-        "Returns status='authenticated' when valid, otherwise isError=true."
+        "Returns status='authenticated' when valid, otherwise isError=true. Includes Flow Music auth state under 'music'."
     ),
 )
 @guarded
