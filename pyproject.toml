@@ -1,6 +1,6 @@
 [project]
 name = "nagare"
-version = "1.618.033"
+version = "1.618.0339"
 description = "Local MCP server for Google Flow and Flow Music (image, video, music, character, and media tools)."
 readme = "README.md"
 authors = [{ name = "Shiranami Nagi" }, { name = "Yoika" }]
