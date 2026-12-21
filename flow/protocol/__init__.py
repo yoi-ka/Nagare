@@ -1,5 +1,6 @@
 """Wire protocol codecs, RPC endpoints, and retry helpers for Google Flow."""
 
+from ._json import full_size_media_url
 from .batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     GenerationRecord,
@@ -137,6 +138,7 @@ __all__ = [
     "failed_record",
     "find_media_id_by_workflow",
     "find_record",
+    "full_size_media_url",
     "generation_records",
     "get_cached_catalog",
     "image_records",

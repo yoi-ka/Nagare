@@ -9,7 +9,7 @@ from typing import Any
 from core import WireFormatError
 
 from ..schemas import ImageAspect, is_media_uuid
-from ._json import as_list, at, https_url
+from ._json import as_list, at, full_size_media_url, https_url
 from .frame_builder import ASPECT_WIRE
 
 GENERATE_SVG_RPC = "NY6MHc"
@@ -276,11 +276,12 @@ def _extract_layer_detail(
         and dims[1] > 0
     ):
         dimensions = (dims[0], dims[1])
-    image_url = (
+    raw_image_url = (
         https_url(at(item, 6, 0, 13))
         or https_url(at(item, 6, 5, 1))
         or https_url(at(item, 6, 1, 3))
     )
+    image_url = full_size_media_url(raw_image_url) if raw_image_url else None
     return mime_type, dimensions, image_url
 
 

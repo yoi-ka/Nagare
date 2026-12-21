@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from core import WireFormatError, scrub_secrets
 
-from ._json import as_list, at, https_url
+from ._json import as_list, at, full_size_media_url, https_url
 
 _XSSI_PREFIX = ")]}'"
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
@@ -380,7 +380,8 @@ def image_records(rpcid: str, payload: Any) -> list[ImageGenerationRecord]:
         dims = as_list(at(container, 2))
         if details is None or dims is None or len(details) <= 13 or len(dims) < 2:
             continue
-        image_url = https_url(details[13])
+        raw_url = https_url(details[13])
+        image_url = full_size_media_url(raw_url) if raw_url else None
         seed, prompt = at(details, 1), at(details, 7)
         width, height = dims[0], dims[1]
         meta = workflow_meta.get(workflow_id)

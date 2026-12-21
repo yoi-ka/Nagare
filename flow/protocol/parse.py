@@ -16,7 +16,7 @@ from core import (
 )
 
 from ..schemas import GeneratedImage, GenerateImageRequest
-from ._json import as_list, at, https_url
+from ._json import as_list, at, full_size_media_url, https_url
 from .batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     GenerationRecord,
@@ -221,11 +221,12 @@ def parse_media_record(payload: object) -> MediaRecordInfo:
         )
 
     if len(rec) > 6 and isinstance(rec[6], list):
-        image_url = (
+        raw_image_url = (
             https_url(at(rec, 6, 0, 13))
             or https_url(at(rec, 6, 5, 1))
             or https_url(at(rec, 6, 1, 3))
         )
+        image_url = full_size_media_url(raw_image_url) if raw_image_url else None
         dims = None
         dims_raw = as_list(at(rec, 6, 2))
         if (
@@ -311,9 +312,11 @@ def parse_image_upscale_reply(text: str) -> tuple[bytes | None, str | None]:
                     detail="SPrCad returned undecodable base64 image data",
                     route="batchexecute:SPrCad",
                 ) from exc
-        image_url = https_url(at(items, 0, 6, 0, 13)) or https_url(at(items, 0, 6, 5, 1))
-        if image_url:
-            return None, image_url
+        raw_image_url = https_url(at(items, 0, 6, 0, 13)) or https_url(
+            at(items, 0, 6, 5, 1)
+        )
+        if raw_image_url:
+            return None, full_size_media_url(raw_image_url)
     raise WireFormatError(
         detail="SPrCad returned neither image bytes nor image URL",
         route="batchexecute:SPrCad",
