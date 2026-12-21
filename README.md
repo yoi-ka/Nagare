@@ -124,9 +124,9 @@ uv run nagare serve
 ## 目录结构
 
 - `core/`：配置、错误码、脱敏、路径与日志诊断
-- `auth/`：Google 会话校验、浏览器与 Profile 锁管理
+- `auth/`：Flow 与 Flow Music 登录、会话校验、浏览器与 Profile 锁管理
 - `flow/`：Flow 协议层（`schemas/`、`protocol/`、`browser/`、`http/`、`client/`）
-- `music/`：Flow Music（Lyria）纯异步 REST/SSE 与 Supabase 会话管理
+- `music/`：Flow Music（Lyria）纯异步 REST/SSE 协议与生成编排
 - `services/`：功能总入口（`flow_service.py`、`music_service.py`）、内存任务调度与参考图上传缓存（`cache.db`）
 - `cli/`：登录、服务与 MCP 启动入口（`login` / `serve` / `mcp run`）
 - `mcp_server/`：MCP 服务与 `tools/` 工具模块（避开第三方 `mcp` 包名冲突）

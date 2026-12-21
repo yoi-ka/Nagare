@@ -17,7 +17,6 @@ from urllib.parse import unquote
 
 import httpx
 
-from auth import require_in_home
 from core import (
     AuthExpiredError,
     AuthMissingError,
@@ -26,6 +25,8 @@ from core import (
     get_settings,
     locks_dir,
 )
+
+from .profile_store import require_in_home
 
 if sys.platform == "win32":
     import msvcrt
@@ -43,7 +44,6 @@ SUPABASE_ANON_KEY = (
 )
 SESSION_COOKIE_BASE = "sb-sb-auth-token"
 SESSION_FILENAME = "music_session.json"
-DEFAULT_MUSIC_MODEL = "Lyria 4"
 _REFRESH_MARGIN_S = 120
 _LOCK_TIMEOUT_S = 60.0
 _LOCK_POLL_S = 0.05
@@ -141,7 +141,12 @@ class MusicSession:
     def from_dict(cls, data: Mapping[str, Any]) -> MusicSession:
         access = data.get("access_token")
         refresh = data.get("refresh_token")
-        if not isinstance(access, str) or not access or not isinstance(refresh, str) or not refresh:
+        if (
+            not isinstance(access, str)
+            or not access
+            or not isinstance(refresh, str)
+            or not refresh
+        ):
             msg = "Session data is missing access_token or refresh_token."
             raise ValueError(msg)
         expires_at = data.get("expires_at")
@@ -174,7 +179,9 @@ class MusicSession:
         return val if isinstance(val, str) and val else None
 
     def needs_refresh(self, now: float | None = None) -> bool:
-        return (time.time() if now is None else now) >= self.expires_at - _REFRESH_MARGIN_S
+        return (
+            time.time() if now is None else now
+        ) >= self.expires_at - _REFRESH_MARGIN_S
 
 
 def join_cookie_chunks(

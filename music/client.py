@@ -11,6 +11,12 @@ from urllib.parse import urlparse
 
 import httpx
 
+from auth import (
+    FLOW_MUSIC_API_PREFIX,
+    FLOW_MUSIC_SITE_URL,
+    MusicSessionStore,
+    MusicTokenManager,
+)
 from core import (
     AuthExpiredError,
     AuthMissingError,
@@ -25,13 +31,8 @@ from core import (
 )
 
 from ._sse import SSEEvent, parse_sse
-from .session import (
-    DEFAULT_MUSIC_MODEL,
-    FLOW_MUSIC_API_PREFIX,
-    FLOW_MUSIC_SITE_URL,
-    MusicSessionStore,
-    MusicTokenManager,
-)
+
+DEFAULT_MUSIC_MODEL = "Lyria 4"
 
 UPLOAD_AUDIO_INSTRUCTIONS = (
     "Tool indicating that the user has uploaded an audio file.\n\n"

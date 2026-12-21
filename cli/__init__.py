@@ -106,11 +106,9 @@ def login(profile: str | None, music: bool) -> None:
         return
 
     from core import GFlowError, exit_code_for
-    from music import login_music_profile
 
-    proxy = get_settings().proxy_for(target)
     try:
-        asyncio.run(login_music_profile(auth.profile_dir(target), proxy=proxy))
+        asyncio.run(auth.login_music(name=target))
     except GFlowError as exc:
         click.echo(f"Error: {exc.detail or exc.title}", err=True)
         sys.exit(exit_code_for(exc))

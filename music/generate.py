@@ -19,8 +19,7 @@ from core import (
     FlowApiError,
 )
 
-from .client import UPLOAD_AUDIO_INSTRUCTIONS, FlowMusicClient
-from .session import DEFAULT_MUSIC_MODEL
+from .client import DEFAULT_MUSIC_MODEL, UPLOAD_AUDIO_INSTRUCTIONS, FlowMusicClient
 
 AUDIO_TOOLS = frozenset(
     {

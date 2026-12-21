@@ -9,7 +9,6 @@ from music import (
     DEFAULT_MUSIC_MODEL,
     FlowMusicClient,
     GenerationResult,
-    MusicSessionStore,
     clip_metadata,
     download_clip,
     edit_song,
@@ -72,7 +71,7 @@ async def _finish_generation(
 async def music_auth_status(*, profile: str) -> dict[str, Any]:
     """探测 Flow Music 登录态，未登录或异常时不抛错以免影响 Flow 状态。"""
     _, pdir, proxy = _resolve(profile)
-    store = MusicSessionStore(pdir)
+    store = auth.MusicSessionStore(pdir)
     if not store.exists():
         return {"authenticated": False, "status": "not_logged_in"}
     try:
@@ -96,7 +95,7 @@ async def music_auth_status(*, profile: str) -> dict[str, Any]:
 async def music_credits_optional(*, profile: str) -> dict[str, Any] | None:
     """已登录 Flow Music 时返回积分信息，未登录返回 None。"""
     _, pdir, proxy = _resolve(profile)
-    if not MusicSessionStore(pdir).exists():
+    if not auth.MusicSessionStore(pdir).exists():
         return None
     try:
         async with FlowMusicClient(pdir, proxy=proxy) as client:
@@ -109,7 +108,7 @@ async def music_credits_optional(*, profile: str) -> dict[str, Any] | None:
 async def music_models_optional(*, profile: str) -> list[dict[str, Any]] | None:
     """已登录 Flow Music 时返回可用模型列表，未登录返回 None。"""
     _, pdir, proxy = _resolve(profile)
-    if not MusicSessionStore(pdir).exists():
+    if not auth.MusicSessionStore(pdir).exists():
         return None
     try:
         async with FlowMusicClient(pdir, proxy=proxy) as client:
