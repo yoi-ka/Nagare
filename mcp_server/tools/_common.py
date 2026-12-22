@@ -1,8 +1,6 @@
 """MCP 工具共用辅助：异常封装、限流、profile 校验、路径约束与输入校验。"""
 
-import asyncio
 import functools
-import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -24,6 +22,7 @@ from core import (
 )
 from flow.schemas import is_media_uuid
 from services import FLOW_ID_RE as _FLOW_ID_RE
+from services import TokenBucket, generation_rate_limiter
 
 log = get_logger()
 
@@ -56,39 +55,7 @@ EntityNamesParam = Annotated[
     Field(description="Display names matching reference_entities by index."),
 ]
 
-_BUCKET_CAPACITY = 8
-_BUCKET_REFILL_RATE = 1 / 20  # 每 20 秒补充 1 个令牌
-
-
-class TokenBucket:
-    """生成工具的令牌桶限流器。"""
-
-    def __init__(
-        self, capacity: int = _BUCKET_CAPACITY, refill_rate: float = _BUCKET_REFILL_RATE
-    ):
-        self._capacity = capacity
-        self._tokens = float(capacity)
-        self._refill_rate = refill_rate
-        self._last_refill = time.monotonic()
-        self._lock = asyncio.Lock()
-
-    async def acquire(self) -> bool:
-        """尝试获取一个令牌，成功返回 True，限流返回 False。"""
-        async with self._lock:
-            now = time.monotonic()
-            elapsed = now - self._last_refill
-            self._tokens = min(
-                self._capacity, self._tokens + elapsed * self._refill_rate
-            )
-            self._last_refill = now
-
-            if self._tokens >= 1:
-                self._tokens -= 1
-                return True
-            return False
-
-
-rate_limiter = TokenBucket()
+rate_limiter = generation_rate_limiter
 
 _BAD_PARAM_TYPE = "urn:nagare:error:bad-parameter"
 _CONFIRMATION_REQUIRED_TYPE = "urn:nagare:error:confirmation-required"
@@ -144,20 +111,23 @@ def gflow_error_dict(exc: GFlowError) -> dict[str, Any]:
     }
 
 
-def rate_limited_envelope() -> dict[str, Any]:
+def rate_limited_envelope(retry_after: float | None = None) -> dict[str, Any]:
     err = RateLimitError(
         "Generation rate limit reached (token bucket: capacity 8, "
-        "refill 1 per 20 s). Please wait before making another request."
+        "refill 1 per 20 s). Please wait before making another request.",
+        status=429,
+        retry_after=round(retry_after, 1) if retry_after is not None else None,
     )
     return {"status": "rate_limited", "error": gflow_error_dict(err)}
 
 
 async def acquire_rate_limit(tool_name: str) -> dict[str, Any] | None:
     """尝试获取生成限流令牌，超限时记录日志并返回限流信封。"""
-    if await rate_limiter.acquire():
+    wait_s = await rate_limiter.acquire()
+    if wait_s is None:
         return None
-    log.warning("mcp.tool.rate_limited", tool=tool_name)
-    return rate_limited_envelope()
+    log.warning("mcp.tool.rate_limited", tool=tool_name, retry_after=round(wait_s, 1))
+    return rate_limited_envelope(retry_after=wait_s)
 
 
 def masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
@@ -184,6 +154,8 @@ def guarded(
             return await fn(*args, **kwargs)
         except GFlowError as exc:
             log.error("mcp.tool.gflow_error", tool=fn.__name__, error=str(exc))
+            if isinstance(exc, RateLimitError) and is_retryable(exc):
+                return {"status": "rate_limited", "error": gflow_error_dict(exc)}
             return error_payload(gflow_error_dict(exc))
         except Exception as exc:  # noqa: BLE001
             log.exception("mcp.tool.unexpected_error", tool=fn.__name__, exc_info=exc)
@@ -255,8 +227,8 @@ def resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
 
 def confine_to_output_dir(value: str) -> Path:
     """将调用方传入路径限制在配置的 output_dir 内。"""
-    base = get_settings().output_dir.resolve()
-    candidate = (base / Path(value)).resolve()
+    base = get_settings().output_dir.expanduser().resolve()
+    candidate = (base / Path(value).expanduser()).resolve()
     if not candidate.is_relative_to(base):
         raise ValueError(
             f"path {value!r} is outside the configured output directory; pass a path relative to it"
@@ -305,7 +277,7 @@ def validate_project(project: str | None) -> dict[str, Any] | None:
 def resolve_image_path(
     raw: str, *, title: str, label: str
 ) -> tuple[str | None, dict[str, Any] | None]:
-    path = Path(raw).resolve()
+    path = Path(raw).expanduser().resolve()
     if not path.is_file():
         return None, bad_param(
             title, f"{label} '{raw}' does not exist or is not a file."

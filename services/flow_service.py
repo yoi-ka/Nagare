@@ -1,5 +1,6 @@
 """Nagare 功能总入口（供 MCP 与本地脚本统一调用）。"""
 
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from pathlib import Path
@@ -57,7 +58,16 @@ from .runner import (
     execute_video_extend,
     execute_video_generation,
 )
-from .tasks import TaskRecord, error_payload_for, profile_lock, task_manager
+from .tasks import (
+    TaskRecord,
+    enforce_generation_rate_limit,
+    error_payload_for,
+    profile_lock,
+    task_manager,
+)
+
+_TIER_CACHE: dict[str, tuple[float, int | None]] = {}
+_TIER_CACHE_TTL_S = 600.0
 
 _AUTH_STATUS_ENVELOPES: dict[
     FlowSessionOutcome, tuple[str, str, int, NextAction, str]
@@ -117,18 +127,45 @@ def resolve_profile(profile: str | None = None) -> str:
 # ------------------------------------------------------------------
 
 
-async def fetch_model_catalog(
+def _get_cached_tier(profile: str) -> tuple[bool, int | None]:
+    entry = _TIER_CACHE.get(profile)
+    if entry is None:
+        return False, None
+    expires_at, tier = entry
+    if time.monotonic() >= expires_at:
+        _TIER_CACHE.pop(profile, None)
+        return False, None
+    return True, tier
+
+
+async def _fetch_catalog_and_tier(
     *, profile: str | None = None, refresh: bool = False
-) -> ModelCatalog:
-    """获取当前账号的实时模型目录（优先缓存，再走页面 RPC）。"""
+) -> tuple[ModelCatalog, int | None]:
+    """获取当前账号的实时模型目录与档位（优先缓存，再单次会话读取 RPC）。"""
     resolved = resolve_profile(profile)
-    if not refresh and (cached := get_cached_catalog(resolved)) is not None:
-        return cached
+    if not refresh:
+        cached_catalog = get_cached_catalog(resolved)
+        has_tier, cached_tier = _get_cached_tier(resolved)
+        if cached_catalog is not None and has_tier:
+            return cached_catalog, cached_tier
     profile_dir = auth.profile_dir(resolved)
     async with profile_lock(resolved):
         async with FlowApiClient(profile_dir=profile_dir) as client:
             catalog = await client.get_model_catalog()
+            credits_info = await client.get_credits()
     set_cached_catalog(resolved, catalog)
+    _TIER_CACHE[resolved] = (
+        time.monotonic() + _TIER_CACHE_TTL_S,
+        credits_info.tier_code,
+    )
+    return catalog, credits_info.tier_code
+
+
+async def fetch_model_catalog(
+    *, profile: str | None = None, refresh: bool = False
+) -> ModelCatalog:
+    """获取当前账号的实时模型目录（优先缓存，再走页面 RPC）。"""
+    catalog, _ = await _fetch_catalog_and_tier(profile=profile, refresh=refresh)
     return catalog
 
 
@@ -138,8 +175,10 @@ async def list_models(
     """返回模型目录（优先实时 HTrJv 目录，失败时回退静态目录；已登录时附带音乐模型）。"""
     resolved = resolve_profile(profile)
     try:
-        catalog = await fetch_model_catalog(profile=resolved, refresh=refresh)
-        result = build_catalog_from_live(catalog)
+        catalog, tier = await _fetch_catalog_and_tier(
+            profile=resolved, refresh=refresh
+        )
+        result = build_catalog_from_live(catalog, tier=tier)
     except Exception as exc:  # noqa: BLE001
         result = build_catalog()
         result["live_error"] = f"{type(exc).__name__}: {exc}"
@@ -287,6 +326,7 @@ async def generate_image(  # noqa: PLR0913
     wait: bool = True,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    await enforce_generation_rate_limit("generate_image")
     cached_catalog = get_cached_catalog(resolved)
     req = GenerateImageRequest(
         prompt=prompt,
@@ -330,6 +370,7 @@ async def _run_upscale(
     media_id: str,
     project: str | None,
     out_dir: Path | None,
+    out_file: Path | None = None,
     scale_label: str,
     ext: str,
     upscale: Callable[[FlowApiClient, str, Path], Awaitable[Any]],
@@ -344,12 +385,15 @@ async def _run_upscale(
         )
 
     profile_dir = settings.profile_subdir(resolved)
-    target_dir = out_dir or (
-        image_output_dir(settings.output_dir)
-        if kind == "image"
-        else video_output_dir(settings.output_dir)
-    )
-    out_path = target_dir / f"{media_id}_{scale_label}.{ext}"
+    if out_file is not None:
+        out_path = out_file
+    else:
+        target_dir = out_dir or (
+            image_output_dir(settings.output_dir)
+            if kind == "image"
+            else video_output_dir(settings.output_dir)
+        )
+        out_path = target_dir / f"{media_id}_{scale_label}.{ext}"
 
     visibility = plan_visibility(settings.browser_visibility)
     async with (
@@ -380,15 +424,18 @@ async def upscale_image(
     scale: str = "2k",
     project: str | None = None,
     out_dir: Path | None = None,
+    out_file: Path | str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolution = TargetResolution.from_cli(scale)
+    resolved_file = Path(out_file).expanduser() if out_file is not None else None
     return await _run_upscale(
         kind="image",
         profile=profile,
         media_id=media_id,
         project=project,
         out_dir=out_dir,
+        out_file=resolved_file,
         scale_label=scale.strip().lower(),
         ext="png",
         upscale=lambda client, project_id, out_path: client.upsample_image(
@@ -414,6 +461,8 @@ async def image_svg(  # noqa: PLR0913
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    if prompt is not None:
+        await enforce_generation_rate_limit("image_svg")
     settings = get_settings()
     target_dir = out_dir or image_output_dir(settings.output_dir)
     resolved_project = project or settings.project_for(resolved)
@@ -457,6 +506,7 @@ async def image_layers(
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    await enforce_generation_rate_limit("image_layers")
     settings = get_settings()
     target_dir = out_dir or (image_output_dir(settings.output_dir) / "layers")
     resolved_project = project or settings.project_for(resolved)
@@ -517,6 +567,7 @@ async def generate_video(  # noqa: PLR0913
             ),
         )
     resolved = resolve_profile(profile)
+    await enforce_generation_rate_limit("generate_video")
     cached_catalog = get_cached_catalog(resolved)
     req = GenerateVideoRequest(
         prompt=prompt,
@@ -560,15 +611,18 @@ async def upscale_video(
     max_credits: int | None = None,
     project: str | None = None,
     out_dir: Path | None = None,
+    out_file: Path | str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     scale_label = scale.strip().lower()
+    resolved_file = Path(out_file).expanduser() if out_file is not None else None
     return await _run_upscale(
         kind="video",
         profile=profile,
         media_id=media_id,
         project=project,
         out_dir=out_dir,
+        out_file=resolved_file,
         scale_label=scale_label,
         ext="gif" if scale_label == "270p" else "mp4",
         upscale=lambda client, project_id, out_path: client.upsample_video(
@@ -597,6 +651,7 @@ async def extend_video(  # noqa: PLR0913
     wait: bool = True,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    await enforce_generation_rate_limit("extend_video")
     req = MigratedExtendRequest(
         prompt=prompt,
         source_video=Path(source_video) if source_video else None,
@@ -639,6 +694,7 @@ async def edit_video(  # noqa: PLR0913
     wait: bool = True,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    await enforce_generation_rate_limit("edit_video")
     req = EditVideoRequest(
         prompt=prompt,
         source_video=Path(source_video) if source_video else None,

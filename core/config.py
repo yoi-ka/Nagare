@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import re
 from enum import StrEnum
@@ -33,35 +32,7 @@ def _truthy(value: object) -> bool:
     return bool(value)
 
 
-MAX_JITTER_SECONDS = 3600.0
 DEFAULT_PORT = 2050
-
-
-def parse_jitter_range(spec: str) -> tuple[float, float]:
-    parts = spec.split("-")
-    try:
-        if len(parts) == 1:
-            low, high = 0.0, float(parts[0])
-        elif len(parts) == 2:
-            low, high = float(parts[0]), float(parts[1])
-        else:
-            raise ValueError(spec)
-    except ValueError:
-        msg = f"Invalid jitter spec {spec!r}: expected 'MIN-MAX' or a single number (seconds)."
-        raise ValueError(msg) from None
-    if not (math.isfinite(low) and math.isfinite(high)):
-        msg = f"Invalid jitter range {spec!r}: bounds must be finite seconds."
-        raise ValueError(msg)
-    if low > high:
-        msg = f"Invalid jitter range {spec!r}: MIN ({low}) must be <= MAX ({high})."
-        raise ValueError(msg)
-    if high > MAX_JITTER_SECONDS:
-        msg = (
-            f"Invalid jitter range {spec!r}: MAX ({high}) exceeds "
-            f"{MAX_JITTER_SECONDS:.0f}s — jitter is expressed in seconds."
-        )
-        raise ValueError(msg)
-    return (low, high)
 
 
 class LogLevel(StrEnum):
@@ -151,7 +122,7 @@ class _NagareJsonConfigSource(PydanticBaseSettingsSource):
         if self._data is not None:
             return self._data
         env_home = os.environ.get("NAGARE_HOME", "").strip()
-        home = Path(env_home) if env_home else paths.default_home()
+        home = Path(env_home).expanduser() if env_home else paths.default_home()
         cfg_path = home / CONFIG_FILENAME
         if not cfg_path.exists():
             self._data = {}
@@ -234,7 +205,6 @@ class Settings(BaseSettings):
     project: str | None = None
     profiles: dict[str, ProfileConfig] = Field(default_factory=dict)
     browser_engine: BrowserEngine = BrowserEngine.PLAYWRIGHT
-    jitter_range: str | None = None
     har_path: Path | None = None
     debug_traceback: bool = False
     log_level: LogLevel = LogLevel.INFO
@@ -282,13 +252,10 @@ class Settings(BaseSettings):
             raw["headless"] = raw["browser_visibility"] == "headless"
         return raw
 
-    @field_validator("jitter_range")
+    @field_validator("home", "output_dir", "har_path", mode="after")
     @classmethod
-    def _jitter_range_must_parse(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        parse_jitter_range(value)
-        return value
+    def _expand_user_path(cls, value: Path | None) -> Path | None:
+        return value.expanduser() if value is not None else None
 
     def profile_subdir(self, name: str) -> Path:
         return self.home / f"profile_{name}"

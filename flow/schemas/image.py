@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -22,6 +22,7 @@ __all__ = [
     "ThinkingLevel",
     "IMAGES_MISSING_HINT",
     "images_missing_warning",
+    "resolution_downgraded_warning",
     "resolve_image_model",
 ]
 
@@ -37,6 +38,31 @@ def images_missing_warning(requested: int, returned: int) -> list[dict[str, Any]
     if returned >= requested:
         return []
     return [{"type": "images_missing", "requested": requested, "returned": returned}]
+
+
+_MIN_2K_LONG_EDGE = 1800  # 2K 各比例长边均 >= 1800，1K 均 <= 1408
+
+
+def resolution_downgraded_warning(
+    requested: ImageResolution | None, dimensions: Sequence[tuple[int, int]]
+) -> list[dict[str, Any]]:
+    """返回请求 2K 但实际落到 1K 档时的降级警告。"""
+    if requested is not ImageResolution.RES_2K:
+        return []
+    for w, h in dimensions:
+        if max(w, h) < _MIN_2K_LONG_EDGE:
+            return [
+                {
+                    "type": "resolution_downgraded",
+                    "requested": requested.value,
+                    "actual": [w, h],
+                    "detail": (
+                        f"Requested {requested.value} but Flow returned {w}x{h}; "
+                        f"model may not support {requested.value}."
+                    ),
+                }
+            ]
+    return []
 
 
 class Aspect(StrEnum):

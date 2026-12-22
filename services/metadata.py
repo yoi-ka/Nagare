@@ -114,8 +114,10 @@ def build_catalog() -> dict[str, Any]:
     }
 
 
-def _live_image_entry(spec: ImageModelSpec) -> dict[str, Any]:
-    return {
+def _live_image_entry(
+    spec: ImageModelSpec, *, tier: int | None = None
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
         "name": spec.wire_key,
         "family": spec.family_id,
         "label": spec.label,
@@ -127,10 +129,21 @@ def _live_image_entry(spec: ImageModelSpec) -> dict[str, Any]:
         "default_thinking_level": spec.default_thinking_level,
         "credits": {str(k): v for k, v in spec.tier_credits.items()},
     }
+    if tier is not None:
+        tier_cost = spec.tier_credits.get(tier)
+        entry["available"] = spec.enabled and (
+            tier_cost is not None if spec.tier_credits else True
+        )
+        entry["account_credits"] = tier_cost
+    else:
+        entry["available"] = spec.enabled
+    return entry
 
 
-def _live_video_entry(spec: VideoModelSpec) -> dict[str, Any]:
-    return {
+def _live_video_entry(
+    spec: VideoModelSpec, *, tier: int | None = None
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
         "name": spec.family_id,
         "label": spec.label,
         "enabled": spec.enabled,
@@ -142,9 +155,24 @@ def _live_video_entry(spec: VideoModelSpec) -> dict[str, Any]:
         "resolutions": list(spec.resolutions),
         "variant_count": len(spec.variants),
     }
+    if tier is not None:
+        tier_variants = [
+            v for v in spec.variants if v.tier_credits.get(tier) is not None
+        ]
+        entry["available"] = spec.enabled and (
+            bool(tier_variants) if spec.variants else True
+        )
+        entry["available_resolutions"] = list(
+            dict.fromkeys(v.resolution for v in tier_variants if v.resolution)
+        )
+    else:
+        entry["available"] = spec.enabled
+    return entry
 
 
-def build_catalog_from_live(catalog: ModelCatalog) -> dict[str, Any]:
+def build_catalog_from_live(
+    catalog: ModelCatalog, *, tier: int | None = None
+) -> dict[str, Any]:
     """将实时解析的 ``HTrJv`` 目录格式化为对外输出结构。"""
     image_aspects = [
         {"ratio": ratio, "wire": wire}
@@ -157,16 +185,21 @@ def build_catalog_from_live(catalog: ModelCatalog) -> dict[str, Any]:
     ]
     return {
         "source": catalog.source,
+        "account_tier": tier,
         "image": {
             "default": catalog.default_image_family,
-            "models": [_live_image_entry(m) for m in catalog.image_models],
-            "upsamplers": [_live_image_entry(m) for m in catalog.image_upsamplers],
+            "models": [_live_image_entry(m, tier=tier) for m in catalog.image_models],
+            "upsamplers": [
+                _live_image_entry(m, tier=tier) for m in catalog.image_upsamplers
+            ],
             "aspects": image_aspects,
         },
         "video": {
             "default": catalog.default_video_family,
-            "models": [_live_video_entry(m) for m in catalog.video_models],
-            "upsamplers": [_live_video_entry(m) for m in catalog.video_upsamplers],
+            "models": [_live_video_entry(m, tier=tier) for m in catalog.video_models],
+            "upsamplers": [
+                _live_video_entry(m, tier=tier) for m in catalog.video_upsamplers
+            ],
             "aspects": video_aspects,
             "tiers": [t.value for t in VideoTier],
         },

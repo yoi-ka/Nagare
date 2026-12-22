@@ -28,7 +28,6 @@ from ._common import (
     OutFileParam,
     VideoEntitiesParam,
     WaitParam,
-    acquire_rate_limit,
     bad_param,
     guarded,
     log,
@@ -102,7 +101,7 @@ def _validate_video_source(
         return None, bad_param("Invalid Source", "source must not be empty.")
     if is_media_uuid(source):
         return {"source_media_id": source}, None
-    path = Path(source).resolve()
+    path = Path(source).expanduser().resolve()
     if not path.is_file():
         return None, bad_param(
             "Invalid Source Video",
@@ -246,9 +245,6 @@ async def generate_video(  # NOSONAR
         return media_err
     assert media is not None
 
-    if (rl_err := await acquire_rate_limit("generate_video")) is not None:
-        return rl_err
-
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
@@ -301,6 +297,7 @@ async def upscale_video(
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     project_id: str | None = None,
     out_dir: str | None = None,
+    out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """将已生成的 Flow 视频导出/超分至指定清晰度。"""
@@ -312,6 +309,11 @@ async def upscale_video(
         return bad_param("Invalid max_credits", "max_credits must be >= 0.")
     if (proj_err := validate_project(project_id)) is not None:
         return proj_err
+    if out_dir is not None and out_file is not None:
+        return bad_param(
+            "Mutually Exclusive Arguments",
+            "Pass either 'out_dir' or 'out_file', not both.",
+        )
 
     resolved = resolve_and_validate_profile(profile)
     if isinstance(resolved, dict):
@@ -326,6 +328,10 @@ async def upscale_video(
 
     if isinstance(safe_out_dir := resolve_out_dir(out_dir), dict):
         return safe_out_dir
+    checked_file = resolve_out_file(out_file)
+    if isinstance(checked_file, dict):
+        return checked_file
+    safe_out_file = Path(checked_file) if checked_file is not None else None
 
     log.info(
         "mcp.tool.upscale_video", media_id=media_id, scale=scale_label, profile=resolved
@@ -336,6 +342,7 @@ async def upscale_video(
         max_credits=max_credits,
         project=project_id,
         out_dir=safe_out_dir,
+        out_file=safe_out_file,
         profile=resolved,
     )
 
@@ -386,8 +393,6 @@ async def extend_video(  # noqa: PLR0913
         assert resolved_refs is not None
         ordered_refs = resolved_refs
 
-    if (rl_err := await acquire_rate_limit("extend_video")) is not None:
-        return rl_err
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
@@ -473,8 +478,6 @@ async def edit_video(
         assert resolved_refs is not None
         ordered_refs = resolved_refs
 
-    if (rl_err := await acquire_rate_limit("edit_video")) is not None:
-        return rl_err
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile

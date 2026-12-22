@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ from typing import Any
 
 from core import (
     GFlowError,
+    RateLimitError,
     bind_contextvars,
     exit_code_for,
     get_logger,
@@ -23,6 +25,54 @@ log = get_logger(__name__)
 
 # 同名 profile 同一时间只允许一个 Flow 浏览器会话运行
 _PROFILE_LOCKS: dict[str, asyncio.Lock] = {}
+
+_BUCKET_CAPACITY = 8
+_BUCKET_REFILL_RATE = 1 / 20  # 每 20 秒补充 1 个令牌
+
+
+class TokenBucket:
+    """生成操作共享的令牌桶限流器。"""
+
+    def __init__(
+        self, capacity: int = _BUCKET_CAPACITY, refill_rate: float = _BUCKET_REFILL_RATE
+    ) -> None:
+        self._capacity = capacity
+        self._tokens = float(capacity)
+        self._refill_rate = refill_rate
+        self._last_refill = time.monotonic()
+        self._lock = asyncio.Lock()
+
+    async def acquire(self) -> float | None:
+        """获取一个令牌；成功返回 None，受限时返回需等待的秒数。"""
+        async with self._lock:
+            now = time.monotonic()
+            elapsed = now - self._last_refill
+            self._tokens = min(
+                self._capacity, self._tokens + elapsed * self._refill_rate
+            )
+            self._last_refill = now
+
+            if self._tokens >= 1.0:
+                self._tokens -= 1.0
+                return None
+            return max(0.0, (1.0 - self._tokens) / self._refill_rate)
+
+
+generation_rate_limiter = TokenBucket()
+
+
+async def enforce_generation_rate_limit(operation: str) -> None:
+    """校验生成限流，超限时抛出带 retry_after 的 RateLimitError。"""
+    wait_s = await generation_rate_limiter.acquire()
+    if wait_s is None:
+        return
+    log.warning("service.rate_limited", operation=operation, retry_after=round(wait_s, 1))
+    raise RateLimitError(
+        "Generation rate limit reached (token bucket: capacity 8, "
+        "refill 1 per 20 s). Please wait before making another request.",
+        status=429,
+        retry_after=round(wait_s, 1),
+    )
 
 
 def profile_lock(profile: str) -> asyncio.Lock:

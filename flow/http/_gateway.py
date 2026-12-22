@@ -14,6 +14,8 @@ from core import (
     ContentPolicyError,
     GFlowError,
     NetworkError,
+    PermissionDeniedError,
+    RateLimitError,
     get_logger,
     redact_sensitive_text,
 )
@@ -89,7 +91,7 @@ class SubmitAttempt:
     ) -> None:
         if not self.sent or not isinstance(exc, Exception):
             return
-        if isinstance(exc, ContentPolicyError):
+        if isinstance(exc, (ContentPolicyError, RateLimitError, PermissionDeniedError)):
             return
         if isinstance(exc, DirectAttemptEnded) and not isinstance(exc.outcome, NotSent):
             return
@@ -110,7 +112,15 @@ class SubmitAttempt:
         except DirectAttemptEnded:
             raise
         except Exception as exc:
-            raise not_sent(f"mint_failure:{type(exc).__name__}") from exc
+            detail = _first_line(exc)
+            reason = (
+                f"mint_failure:{type(exc).__name__}: {detail}"
+                if detail
+                else f"mint_failure:{type(exc).__name__}"
+            )
+            raise not_sent(
+                reason, error=exc if isinstance(exc, GFlowError) else None
+            ) from exc
 
     async def send_page(
         self,

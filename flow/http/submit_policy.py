@@ -9,6 +9,8 @@ from core import (
     CONTENT_SAFETY_REASONS,
     ContentPolicyError,
     GFlowError,
+    PermissionDeniedError,
+    RateLimitError,
     WireFormatError,
 )
 
@@ -24,6 +26,25 @@ from ..protocol import (
 MAX_IN_FLIGHT: int = 4  # 单进程在途直连请求上限
 START_RATE_WINDOW_S: float = 120.0
 REARM_GAP_SECONDS: float = 600.0  # 空闲页超时重武装阈值
+
+_GRPC_PERMISSION_DENIED = 7
+_GRPC_RESOURCE_EXHAUSTED = 8
+_QUOTA_KEYWORDS = (
+    "QUOTA",
+    "RESOURCE_EXHAUSTED",
+    "DAILY_LIMIT",
+    "RATE_LIMIT",
+    "LIMIT_EXCEEDED",
+)
+_PERMISSION_KEYWORDS = (
+    "PERMISSION_DENIED",
+    "ENTITLEMENT",
+    "SUBSCRIPTION",
+    "PLAN_REQUIRED",
+    "TIER_",
+    "NOT_ALLOWED",
+    "UNSUPPORTED_MODEL",
+)
 
 
 class BrowserVisibility(StrEnum):
@@ -78,8 +99,10 @@ class DirectAttemptEnded(Exception):  # noqa: N818
         self.error = error
 
 
-def not_sent(reason: str, *, auth: bool = False) -> DirectAttemptEnded:
-    return DirectAttemptEnded(NotSent(reason, auth=auth))
+def not_sent(
+    reason: str, *, auth: bool = False, error: GFlowError | None = None
+) -> DirectAttemptEnded:
+    return DirectAttemptEnded(NotSent(reason, auth=auth), error=error)
 
 
 @dataclass(frozen=True)
@@ -167,6 +190,40 @@ def _raise_content_refusal(rpcid: str, errors: list[RpcError]) -> None:
             )
 
 
+def _raise_terminal_rpc_error(rpcid: str, err: RpcError) -> None:
+    reasons_upper = tuple(r.upper() for r in err.reasons)
+    reason_text = ", ".join(err.reasons) if err.reasons else f"gRPC {err.code}"
+    if err.code == _GRPC_RESOURCE_EXHAUSTED or any(
+        kw in r for r in reasons_upper for kw in _QUOTA_KEYWORDS
+    ):
+        raise RateLimitError(
+            detail=f"Flow {rpcid} quota exhausted: {reason_text}",
+            status=429,
+            code=err.code,
+            route=f"batchexecute:{rpcid}",
+            charged="no",
+            retryable=False,
+            next_action="none",
+            remediation_hint=(
+                "Model quota or rate limit reached; nothing was charged. "
+                "Switch models or wait for quota reset."
+            ),
+        )
+    if err.code == _GRPC_PERMISSION_DENIED or any(
+        kw in r for r in reasons_upper for kw in _PERMISSION_KEYWORDS
+    ):
+        raise PermissionDeniedError(
+            detail=f"Flow {rpcid} permission denied: {reason_text}",
+            status=403,
+            code=err.code,
+            route=f"batchexecute:{rpcid}",
+            remediation_hint=(
+                "This account cannot use the requested model or feature; nothing was charged. "
+                "Check list_models for available options."
+            ),
+        )
+
+
 def _classify_rpc_errors(
     rpcid: str, raw_body: str, errors: list[RpcError]
 ) -> SubmitOutcome:
@@ -179,6 +236,8 @@ def _classify_rpc_errors(
                 status=200,
             )
         return RefusedNotBilled(rpcid=rpcid, reason=UNUSUAL_ACTIVITY_REASON)
+    if not _has_generation_record(raw_body):
+        _raise_terminal_rpc_error(rpcid, err)
     return Indeterminate(
         rpcid=rpcid,
         cause=f"rpc error: {err.reasons or [err.code]}",

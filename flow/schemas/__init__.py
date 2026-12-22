@@ -25,6 +25,7 @@ from .image import (
     ImageResolution,
     ThinkingLevel,
     images_missing_warning,
+    resolution_downgraded_warning,
     resolve_image_model,
 )
 from .image import MODEL_LABELS as IMAGE_MODEL_LABELS
@@ -134,6 +135,7 @@ __all__ = [
     "images_missing_warning",
     "is_media_uuid",
     "max_duration_for",
+    "resolution_downgraded_warning",
     "resolve_image_model",
     "resolve_video_model",
     "validate_duration_for_model",

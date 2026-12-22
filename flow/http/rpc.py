@@ -12,6 +12,8 @@ from core import (
     AuthExpiredError,
     ContentPolicyError,
     FlowApiError,
+    PermissionDeniedError,
+    RateLimitError,
     WireFormatError,
     get_logger,
 )
@@ -157,6 +159,32 @@ async def page_rpc(
                     route=f"batchexecute:{rpcid}",
                 )
             reasons = f", reasons={list(err.reasons)}" if err.reasons else ""
+            if err.code == 8:
+                raise RateLimitError(
+                    detail=f"Flow {rpcid} quota exhausted (code={err.code}{reasons})",
+                    status=429,
+                    code=err.code,
+                    route=f"batchexecute:{rpcid}",
+                    charged="no",
+                    retryable=False,
+                    next_action="none",
+                    remediation_hint=(
+                        "Model quota or rate limit reached; nothing was charged. "
+                        "Switch models or wait for quota reset."
+                    ),
+                )
+            if err.code == 7:
+                raise PermissionDeniedError(
+                    detail=f"Flow {rpcid} permission denied (code={err.code}{reasons})",
+                    status=403,
+                    code=err.code,
+                    route=f"batchexecute:{rpcid}",
+                    charged="no",
+                    remediation_hint=(
+                        "This account cannot use the requested model or feature; nothing was charged. "
+                        "Check list_models for available options."
+                    ),
+                )
             raise FlowApiError(
                 f"Flow {rpcid} rejected (code={err.code}{reasons})",
                 code=err.code,

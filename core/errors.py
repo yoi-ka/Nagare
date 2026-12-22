@@ -22,6 +22,7 @@ __all__ = [
     "MediaDownloadError",
     "NetworkError",
     "NextAction",
+    "PermissionDeniedError",
     "ProblemDetails",
     "ProfileEngineDowngradeError",
     "ProfileLockedError",
@@ -129,7 +130,8 @@ class GFlowError(Exception):
         self.status = status
         self.instance = instance or ""
         self.route = route
-        self.retryable = retryable
+        if retryable is not None:
+            self.retryable = retryable
         self.remediation_hint = remediation_hint or ""
         if charged is not None:
             self.charged = charged
@@ -236,19 +238,25 @@ class RateLimitError(FlowApiError):
         detail: str = "",
         *,
         status: int | None = None,
+        code: int | None = None,
         instance: str | None = None,
         route: str = "",
         remediation_hint: str | None = None,
         retry_after: float | None = None,
         charged: Charged | None = None,
+        retryable: bool | None = None,
+        next_action: NextAction | None = None,
     ) -> None:
         super().__init__(
             detail,
             status=status,
+            code=code,
             instance=instance,
             route=route,
             remediation_hint=remediation_hint,
             charged=charged,
+            retryable=retryable,
+            next_action=next_action,
         )
         self.retry_after = retry_after
 
@@ -260,6 +268,13 @@ class RateLimitError(FlowApiError):
         ):
             pd["retry_after"] = self.retry_after
         return pd
+
+
+class PermissionDeniedError(FlowApiError):
+    charged: Charged = "no"
+    next_action: NextAction = "fix_input"
+    retryable: bool | None = False
+    title = "Permission denied"
 
 
 class ContentPolicyError(FlowApiError):

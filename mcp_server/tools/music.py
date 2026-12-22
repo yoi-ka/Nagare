@@ -57,7 +57,7 @@ async def generate_music(
         return dest
     ref_path: str | None = None
     if reference_audio is not None:
-        candidate = Path(reference_audio).resolve()
+        candidate = Path(reference_audio).expanduser().resolve()
         if not candidate.is_file():
             return bad_param(
                 "Invalid Reference Audio",

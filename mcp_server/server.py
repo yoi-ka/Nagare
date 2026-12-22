@@ -4,7 +4,6 @@
 import asyncio
 import errno
 import hmac
-import io
 import json
 import logging
 import os
@@ -17,7 +16,7 @@ from typing import Any, cast
 from mcp.server import MCPServer
 from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver.context import Context
-from mcp.types import CallToolResult, InputRequiredResult
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse, Response
@@ -29,6 +28,7 @@ from core import (
     ConfigurationError,
     get_logger,
     get_settings,
+    outcome_members,
     reset_settings,
 )
 from services import flow_service
@@ -77,7 +77,7 @@ tasks_extension = TasksExtension()
 
 
 class NagareMCPServer(MCPServer):
-    """在工具返回失败状态时自动标记 ``isError=true``。"""
+    """在调用前拦截未知参数，并在工具返回失败状态时自动标记 ``isError=true``。"""
 
     async def call_tool(
         self,
@@ -85,6 +85,29 @@ class NagareMCPServer(MCPServer):
         arguments: dict[str, Any],
         context: Context[Any, Any] | None = None,
     ) -> CallToolResult | InputRequiredResult:
+        tool = self._tool_manager.get_tool(name)  # type: ignore[attr-defined]
+        if tool is not None and isinstance(arguments, dict):
+            allowed = set(tool.parameters.get("properties", ()))
+            unknown = sorted(k for k in arguments if k not in allowed)
+            if unknown:
+                payload: dict[str, Any] = {
+                    "status": "error",
+                    "error": {
+                        "type": "urn:nagare:error:bad-parameter",
+                        "title": "Unknown Arguments",
+                        "status": 400,
+                        "detail": (
+                            f"Tool {name!r} received unrecognized argument(s): "
+                            f"{', '.join(unknown)}. Allowed: {', '.join(sorted(allowed))}."
+                        ),
+                        **outcome_members("no", "fix_input"),
+                    },
+                }
+                return CallToolResult(
+                    content=[TextContent(type="text", text=json.dumps(payload, indent=2))],
+                    structured_content=payload,
+                    is_error=True,
+                )
         result = await super().call_tool(name, arguments, context)
         if (
             isinstance(result, CallToolResult)
@@ -104,25 +127,6 @@ server = NagareMCPServer(
 # ---------------------------------------------------------------------------
 # Stdout isolation
 # ---------------------------------------------------------------------------
-
-
-def _redirect_stdout_to_stderr() -> None:
-    """Redirect sys.stdout to sys.stderr for stdio transport safety.
-
-    This prevents any stray print() call from corrupting the JSON-RPC
-    channel. Called once at server boot for stdio transport.
-    """
-    if sys.stdout is not sys.stderr:
-        # Wrap stderr in a TextIOWrapper that matches stdout's interface if possible
-        if hasattr(sys.stderr, "buffer") and sys.stderr.buffer is not None:
-            sys.stdout = io.TextIOWrapper(
-                sys.stderr.buffer,
-                encoding="utf-8",
-                errors="replace",
-                line_buffering=True,
-            )
-        else:
-            sys.stdout = sys.stderr
 
 
 def _configure_utf8_pipes() -> None:
@@ -495,17 +499,10 @@ async def _serve(
 
 async def run_stdio() -> None:
     """以 stdio 传输启动 MCP 服务器。"""
-    import anyio
     from mcp.server.stdio import stdio_server
 
     _apply_mcp_lease_wait_default()
     _configure_utf8_pipes()
-
-    # 先接管真实 stdout 给 JSON-RPC 通道，再把 sys.stdout 重定向到 stderr
-    protocol_stdout = anyio.wrap_file(
-        io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-    )
-    _redirect_stdout_to_stderr()
 
     log.info("mcp.server.starting", transport="stdio", name=_SERVER_NAME)
 
@@ -513,7 +510,7 @@ async def run_stdio() -> None:
 
     mcp_server = server._lowlevel_server  # type: ignore[attr-defined]
     try:
-        async with stdio_server(stdout=protocol_stdout) as (read_stream, write_stream):
+        async with stdio_server() as (read_stream, write_stream):
             await mcp_server.run(
                 read_stream,
                 write_stream,

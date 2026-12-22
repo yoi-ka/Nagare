@@ -29,6 +29,7 @@ from flow.schemas import (
     VideoResult,
     VideoStarted,
     images_missing_warning,
+    resolution_downgraded_warning,
 )
 
 from .generation import (
@@ -159,12 +160,18 @@ async def execute_image_generation(
             saved_paths.append(await client.download_image(img, target))
 
     task.warnings.extend(images_missing_warning(req.count, len(images)))
+    task.warnings.extend(
+        resolution_downgraded_warning(
+            req.resolution, [img.dimensions for img in images]
+        )
+    )
     first = images[0] if images else None
     return {
         "project_id": project_flow_id,
         "media_id": first.media_name if first else None,
         "workflow_id": first.workflow_id if first else None,
         "seed": first.seed if first else None,
+        "dimensions": [list(img.dimensions) for img in images],
         "files": [str(p) for p in saved_paths],
         "retried": first.retried if first else False,
     }

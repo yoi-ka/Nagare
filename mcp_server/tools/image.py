@@ -20,7 +20,6 @@ from ._common import (
     ImageEntitiesParam,
     OutFileParam,
     WaitParam,
-    acquire_rate_limit,
     bad_param,
     guarded,
     log,
@@ -116,9 +115,6 @@ async def generate_image(
         refs = ref_data["refs"]
         ref_paths = ref_data["ref_paths"]
 
-    if (rl_err := await acquire_rate_limit("generate_image")) is not None:
-        return rl_err
-
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
@@ -164,6 +160,7 @@ async def upscale_image(
     scale: str = "2k",
     project_id: str | None = None,
     out_dir: str | None = None,
+    out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """将已生成的 Flow 图片超分至 2K 或 4K。"""
@@ -173,6 +170,11 @@ async def upscale_image(
         )
     if (proj_err := validate_project(project_id)) is not None:
         return proj_err
+    if out_dir is not None and out_file is not None:
+        return bad_param(
+            "Mutually Exclusive Arguments",
+            "Pass either 'out_dir' or 'out_file', not both.",
+        )
 
     resolved = resolve_and_validate_profile(profile)
     if isinstance(resolved, dict):
@@ -185,6 +187,10 @@ async def upscale_image(
 
     if isinstance(safe_out_dir := resolve_out_dir(out_dir), dict):
         return safe_out_dir
+    checked_file = resolve_out_file(out_file)
+    if isinstance(checked_file, dict):
+        return checked_file
+    safe_out_file = Path(checked_file) if checked_file is not None else None
 
     log.info("mcp.tool.upscale_image", media_id=media_id, scale=scale, profile=resolved)
     return await flow_service.upscale_image(
@@ -192,6 +198,7 @@ async def upscale_image(
         scale=scale,
         project=project_id,
         out_dir=safe_out_dir,
+        out_file=safe_out_file,
         profile=resolved,
     )
 
@@ -248,10 +255,6 @@ async def image_svg(  # noqa: PLR0913
     if isinstance(checked_file, dict):
         return checked_file
     safe_out_file = Path(checked_file) if checked_file is not None else None
-
-    if clean_prompt is not None:
-        if (rl_err := await acquire_rate_limit("image_svg")) is not None:
-            return rl_err
 
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
@@ -311,9 +314,6 @@ async def image_layers(
             "Project Required",
             f"Decomposing media {clean_source!r} requires 'project_id'.",
         )
-
-    if (rl_err := await acquire_rate_limit("image_layers")) is not None:
-        return rl_err
 
     log.info("mcp.tool.image_layers", profile=resolved_profile)
     return await flow_service.image_layers(
