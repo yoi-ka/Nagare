@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from auth import ContextHttpResponse, context_http_get
 from core import (
@@ -12,7 +13,9 @@ from core import (
     ConfigurationError,
     FlowAccountChooserError,
     FlowApiError,
+    GFlowError,
     MediaDownloadError,
+    NetworkError,
     get_logger,
     retryable_engine_errors,
 )
@@ -21,6 +24,45 @@ log = get_logger(__name__)
 
 FLOW_URL: str = "https://flow.google.com/"
 _FLOW_HOST = "flow.google.com"
+_PROXY_FAILURES = (
+    "net::ERR_PROXY_CONNECTION_FAILED",
+    "net::ERR_TUNNEL_CONNECTION_FAILED",
+)
+_NET_ERR_RE = re.compile(r"net::ERR_[A-Z0-9_]+")
+
+
+def classify_navigation_error(
+    exc: Exception, *, url: str, timeout_s: int
+) -> GFlowError | None:
+    """将浏览器导航异常归类为 ConfigurationError 或 NetworkError。"""
+    text = str(exc)
+    proxy_code = next((c for c in _PROXY_FAILURES if c in text), None)
+    if proxy_code is not None:
+        return ConfigurationError(
+            f"the browser could not reach Flow through its proxy ({proxy_code})",
+            remediation_hint=(
+                "Check that the proxy in NAGARE_BROWSER_PROXY is running and "
+                "reachable, or unset it (with it unset, the browser uses the "
+                "system proxy)."
+            ),
+        )
+    safe = safe_page_url(url)
+    if isinstance(exc, PlaywrightTimeoutError) or type(exc).__name__ == "TimeoutError":
+        return NetworkError(
+            f"Timed out loading {safe} after {timeout_s}s.",
+            route=safe,
+            charged="no",
+            remediation_hint="Check network or proxy connectivity to flow.google.com and retry.",
+        )
+    match = _NET_ERR_RE.search(text)
+    if match is not None:
+        return NetworkError(
+            f"Could not reach {safe} ({match.group(0)}).",
+            route=safe,
+            charged="no",
+            remediation_hint="Check network or proxy connectivity to flow.google.com and retry.",
+        )
+    return None
 
 
 def is_flow_host(url: object) -> bool:

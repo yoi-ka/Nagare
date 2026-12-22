@@ -2,6 +2,7 @@
 
 from .helpers import (
     FLOW_URL,
+    classify_navigation_error,
     flow_landing_kind,
     get_signed_media,
     is_allowed_download_host,
@@ -16,6 +17,7 @@ from .transport import BrowserSessionTransport
 __all__ = [
     "FLOW_URL",
     "BrowserSessionTransport",
+    "classify_navigation_error",
     "flow_landing_kind",
     "get_signed_media",
     "is_allowed_download_host",

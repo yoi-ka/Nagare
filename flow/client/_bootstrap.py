@@ -8,7 +8,6 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from auth import GOOGLE_REJECTED_BROWSER_ROUTE, read_account_file
 from core import (
-    ConfigurationError,
     FlowAccountChooserError,
     get_logger,
     redact_sensitive_text,
@@ -16,19 +15,13 @@ from core import (
 
 from ..browser import (
     FLOW_URL,
+    classify_navigation_error,
     is_flow_host,
     safe_page_url,
 )
 from ._session import FlowSession
 
 logger = get_logger(__name__)
-
-
-# 不可用代理的 Chromium 网络错误
-_PROXY_FAILURES = (
-    "net::ERR_PROXY_CONNECTION_FAILED",
-    "net::ERR_TUNNEL_CONNECTION_FAILED",
-)
 
 # 点击账号选择行后等待落地的超时时间（毫秒）
 _CHOOSER_LANDING_TIMEOUT_MS = 30_000
@@ -109,15 +102,9 @@ class AccountBootstrap(FlowSession):
                 timeout=60_000,
             )
         except Exception as exc:
-            code = next((c for c in _PROXY_FAILURES if c in str(exc)), None)
-            if code is not None:
-                raise ConfigurationError(
-                    f"the browser could not reach Flow through its proxy ({code})",
-                    remediation_hint=(
-                        "Check that the proxy in NAGARE_BROWSER_PROXY is running and "
-                        "reachable, or unset it (with it unset, the browser uses the "
-                        "system proxy)."
-                    ),
-                ) from exc
+            if (
+                classified := classify_navigation_error(exc, url=FLOW_URL, timeout_s=60)
+            ) is not None:
+                raise classified from exc
             raise
         await self._handle_account_chooser(self._page)

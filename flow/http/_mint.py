@@ -6,9 +6,20 @@ from collections.abc import Callable
 
 from playwright.async_api import Page
 
-from core import RecaptchaError, get_logger, mint_evaluate_kwargs
+from core import (
+    RecaptchaError,
+    get_logger,
+    mint_evaluate_kwargs,
+    redact_sensitive_text,
+)
 
-from ..browser import FLOW_URL, is_flow_host, raise_if_known_landing
+from ..browser import (
+    FLOW_URL,
+    classify_navigation_error,
+    is_flow_host,
+    raise_if_known_landing,
+    safe_page_url,
+)
 from ..protocol import TokenMinter
 from .submit_policy import (
     needs_rearm,
@@ -25,15 +36,38 @@ _PROJECT_PREFIX = f"{FLOW_URL}project/"
 
 async def arm_page(page: Page, project_id: str) -> None:
     """确保 page 位于 flow.google.com 项目页；已在该域项目页时不重复导航。"""
+    target_url = f"{_PROJECT_PREFIX}{project_id}"
     try:
         if not page.url.startswith(_PROJECT_PREFIX):
             await page.goto(
-                f"{_PROJECT_PREFIX}{project_id}",
+                target_url,
                 wait_until="domcontentloaded",
                 timeout=_NAVIGATE_MS,
             )
     except Exception as exc:
-        raise not_sent(f"navigation_failed:{type(exc).__name__}") from exc
+        detail = redact_sensitive_text((str(exc).strip().splitlines() or [""])[0])[
+            :160
+        ]
+        log.warning(
+            "direct.arm_page_failed",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+            detail=detail,
+        )
+        if (
+            classified := classify_navigation_error(
+                exc, url=target_url, timeout_s=_NAVIGATE_MS // 1000
+            )
+        ) is not None:
+            raise not_sent(
+                f"navigation_failed:{type(exc).__name__}", error=classified
+            ) from exc
+        reason = (
+            f"navigation_failed:{type(exc).__name__}: {detail}"
+            if detail
+            else f"navigation_failed:{type(exc).__name__}"
+        )
+        raise not_sent(reason) from exc
     if not is_flow_host(page.url):
         raise not_sent("off_flow_host")
 
@@ -48,6 +82,11 @@ async def _mint_token_loop(page: Page, action: str) -> str:
             token = await asyncio.wait_for(minter.mint(action), remaining)
             log.info("direct.minted", action=action)
             return token
+        except TimeoutError as exc:
+            raise RecaptchaError(
+                f"reCAPTCHA mint timed out after {_MINT_BUDGET_S:.0f}s for action={action!r}.",
+                retryable=True,
+            ) from exc
         except RecaptchaError:
             if time.monotonic() >= deadline:
                 raise
@@ -58,7 +97,18 @@ async def mint_page_recaptcha(page: Page, project_id: str, action: str) -> str:
     """确保 page 位于 Flow 项目页并签发 reCAPTCHA token，抛出标准 GFlowError。"""
     if not page.url.startswith(_PROJECT_PREFIX):
         target_url = f"{_PROJECT_PREFIX}{project_id}"
-        await page.goto(target_url, wait_until="domcontentloaded", timeout=_NAVIGATE_MS)
+        try:
+            await page.goto(
+                target_url, wait_until="domcontentloaded", timeout=_NAVIGATE_MS
+            )
+        except Exception as exc:
+            if (
+                classified := classify_navigation_error(
+                    exc, url=target_url, timeout_s=_NAVIGATE_MS // 1000
+                )
+            ) is not None:
+                raise classified from exc
+            raise
         await raise_if_known_landing(
             page, requested=target_url, at=f"rpc.mint.{action}"
         )
@@ -71,9 +121,31 @@ async def _mint(page: Page, project_id: str, action: str) -> str:
     try:
         return await _mint_token_loop(page, action)
     except RecaptchaError as exc:
-        raise not_sent("mint_failure:RecaptchaError") from exc
+        log.warning(
+            "direct.mint_failed",
+            action=action,
+            url=safe_page_url(page.url),
+            error_type=type(exc).__name__,
+            detail=redact_sensitive_text(str(exc))[:240],
+        )
+        raise not_sent("mint_failure:RecaptchaError", error=exc) from exc
     except Exception as exc:
-        raise not_sent(f"mint_failure:{type(exc).__name__}") from exc
+        detail = redact_sensitive_text((str(exc).strip().splitlines() or [""])[0])[
+            :160
+        ]
+        log.warning(
+            "direct.mint_failed",
+            action=action,
+            url=safe_page_url(page.url),
+            error_type=type(exc).__name__,
+            detail=detail,
+        )
+        reason = (
+            f"mint_failure:{type(exc).__name__}: {detail}"
+            if detail
+            else f"mint_failure:{type(exc).__name__}"
+        )
+        raise not_sent(reason) from exc
 
 
 class PageTokenSource:
