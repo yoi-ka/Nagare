@@ -5,7 +5,6 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from auth import ContextHttpResponse, context_http_get
 from core import (
@@ -47,7 +46,7 @@ def classify_navigation_error(
             ),
         )
     safe = safe_page_url(url)
-    if isinstance(exc, PlaywrightTimeoutError) or type(exc).__name__ == "TimeoutError":
+    if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
         return NetworkError(
             f"Timed out loading {safe} after {timeout_s}s.",
             route=safe,
