@@ -7,32 +7,35 @@ Google Flow（`flow.google.com`）与 Flow Music（`flowmusic.app`）本地 MCP 
 ## 安装与快速开始
 
 ```bash
+git clone https://github.com/yoi-ka/Nagare.git
+cd Nagare
 uv sync
 uv run nagare login
 uv run nagare login --music   # 可选：接入 Flow Music（Lyria）
-uv run nagare serve
 ```
 
-1. `uv run nagare login` 会拉起系统 Chrome，**需要人工在弹出的窗口中完成 Google 登录并进入 Flow 编辑器**（Agent 无法代劳这一步）；检测到工作区就绪后会自动保存登录态并关闭窗口。
+1. `uv run nagare login` 会拉起系统 Chrome，请在弹出的窗口中完成 Google 登录并进入 Flow 编辑器；检测到工作区就绪后会自动保存登录态并关闭窗口。
 2. 如需使用音乐生成，`uv run nagare login --music` 会完成一次 `flowmusic.app` 授权并保存 `music_session.json`，后续生歌、查积分与续期均走纯 HTTP 直连，无需再拉起 Chrome。
-3. `uv run nagare serve` 启动 Streamable HTTP 服务（默认 `http://127.0.0.1:2050/mcp`）；若改用 stdio 模式让客户端直接拉起进程，跳过 `serve` 即可。
+3. 登录后即可按下文接入 MCP 客户端；如需更新代码，拉取后若依赖有变动，先停止运行中的服务再执行 `uv sync`。
 
 ## 接入 MCP 客户端
 
-**stdio 模式**（推荐，无需常驻守护进程）：
+**stdio 模式（单会话 / 按需启动）**：无需常驻守护进程，适合单客户端使用：
 
 ```json
 {
   "mcpServers": {
     "nagare": {
       "command": "uv",
-      "args": ["run", "--directory", "/path/to/Nagare", "nagare", "mcp", "run"]
+      "args": ["run", "--no-sync", "--directory", "/path/to/Nagare", "python", "-m", "cli", "mcp", "run"]
     }
   }
 }
 ```
 
-**Streamable HTTP 模式**（先执行 `uv run nagare serve`）：
+使用 `--no-sync` 与 `python -m cli` 可避免客户端每次启动都重新同步环境，也能减少更新或多开时的文件占用冲突。
+
+**Streamable HTTP 模式（多会话 / 多客户端共用）**：先执行 `uv run nagare serve` 启动常驻服务（默认 `http://127.0.0.1:2050/mcp`）：
 
 ```json
 {
@@ -43,6 +46,8 @@ uv run nagare serve
   }
 }
 ```
+
+多个客户端共享同一个服务实例、浏览器会话与并发控制，避免重复冷启动及 profile 锁竞争。
 
 - 非回环地址启动（`--host` 非 `127.0.0.1`）时必须设置环境变量 `NAGARE_DAEMON_TOKEN`，客户端请求需携带 `Authorization: Bearer <token>`。
 - **验证连通**：接入后先调用 `auth_status`（返回 `"status": "authenticated"` 即就绪），再调用 `list_models` 查看当前账号可用的模型、分辨率、时长与积分消耗。
@@ -60,7 +65,12 @@ uv run nagare serve
 
 ## 配置（`config.json`）
 
-默认使用**独立托管浏览器 + 系统 Chrome + 无头运行**（无须手开 Chrome 调试端口），配置文件固定位于数据目录下的 `config.json`（参考模板 [`config.example.json`](config.example.json)）。
+默认使用**独立托管浏览器 + 系统 Chrome + 无头运行**（无须手开 Chrome 调试端口），配置文件固定位于数据目录（`NAGARE_HOME`）下的 `config.json`（参考模板 [`config.example.json`](config.example.json)）。
+
+默认数据目录：
+- Windows：`%LOCALAPPDATA%\nagare`
+- macOS：`~/Library/Application Support/nagare`
+- Linux：`~/.local/share/nagare`（优先读取 `$XDG_DATA_HOME`）
 
 示例：
 
@@ -80,11 +90,8 @@ uv run nagare serve
 }
 ```
 
-### 多账号与 Profile 对应关系
-
-- `uv run nagare login --profile <name>` 会在数据目录下创建 `profile_<name>/`（省略 `--profile` 时默认为 `default`）。
-- `config.json` 中的 `profiles.<name>` 按目录代号 `<name>` 匹配，与登录时使用的 Google 邮箱后缀无关。
-- 本地仅有 1 个 `profile_*` 目录时可省略 `default_profile`；存在 2 个及以上时需在 `config.json` 指定 `default_profile`（或 `NAGARE_PROFILE`），或在每次工具调用时传入 `profile`。
+<details>
+<summary>完整配置字段与环境变量</summary>
 
 ### 主要字段说明
 
@@ -105,13 +112,6 @@ uv run nagare serve
 | `profiles.<name>.max_credits` | `null` | 覆盖该账号的单次视频积分上限 |
 | `profiles.<name>.proxy` | `null` | 覆盖该账号使用的浏览器代理 |
 
-### 浏览器通道选择
-
-- 默认直接调用本机已安装的 Chrome（`browser.channel = "chrome"`），无需额外下载 Playwright 浏览器。
-- 未安装 Chrome 时，可在 `config.json` 将 `browser.channel` 改为 `"msedge"`（Windows 自带 Edge）。
-- 设为 `null` 可回退到 Playwright 内置 Chromium，但**不会自动下载**，需先手动执行 `uv run playwright install chromium`（内置 Chromium 在 Google 登录与风控上通常不如系统 Chrome/Edge 稳）。
-- 切换 `channel` 后请勿复用旧浏览器创建的同一 profile 目录（Windows 上 Cookie 加密与浏览器绑定），建议更换 `--profile` 名称或删掉旧 profile 后重新 `uv run nagare login`。
-
 ### 环境变量覆写
 
 进程环境变量（`NAGARE_*`）优先级高于 `config.json`，适合临时覆盖或敏感配置：
@@ -121,15 +121,38 @@ uv run nagare serve
 - `NAGARE_BROWSER_CDP_URL` / `NAGARE_BROWSER_CHANNEL` / `NAGARE_BROWSER_VISIBILITY`：临时覆盖浏览器连接与可见性（设为 `none` 可关闭）
 - `NAGARE_DAEMON_TOKEN`：`nagare serve --host` 绑定非 `127.0.0.1` 时强制要求的服务端鉴权令牌
 
-## 目录结构
+</details>
+
+<details>
+<summary>多账号（Profile）与浏览器通道说明</summary>
+
+### 多账号与 Profile 对应关系
+
+- `uv run nagare login --profile <name>` 会在数据目录下创建 `profile_<name>/`（省略 `--profile` 时默认为 `default`）。
+- `config.json` 中的 `profiles.<name>` 按目录代号 `<name>` 匹配，与登录时使用的 Google 邮箱后缀无关。
+- 本地仅有 1 个 `profile_*` 目录时可省略 `default_profile`；存在 2 个及以上时需在 `config.json` 指定 `default_profile`（或 `NAGARE_PROFILE`），或在每次工具调用时传入 `profile`。
+
+### 浏览器通道选择
+
+- 默认直接调用本机已安装的 Chrome（`browser.channel = "chrome"`），无需额外下载 Playwright 浏览器。
+- 未安装 Chrome 时，可在 `config.json` 将 `browser.channel` 改为 `"msedge"` 使用 Microsoft Edge。
+- 设为 `null` 可回退到 Playwright 内置 Chromium，但**不会自动下载**，需先手动执行 `uv run playwright install chromium`（内置 Chromium 在 Google 登录与风控上通常不如系统 Chrome/Edge 稳）。
+- 切换 `channel` 后请勿复用旧浏览器创建的同一 profile 目录（不同浏览器的 Cookie 存储与加密可能不兼容），建议更换 `--profile` 名称或删掉旧 profile 后重新 `uv run nagare login`。
+
+</details>
+
+<details>
+<summary>目录结构</summary>
 
 - `core/`：配置、错误码、脱敏、路径与日志诊断
 - `auth/`：Flow 与 Flow Music 登录、会话校验、浏览器与 Profile 锁管理
 - `flow/`：Flow 协议层（`schemas/`、`protocol/`、`browser/`、`http/`、`client/`）
 - `music/`：Flow Music（Lyria）纯异步 REST/SSE 协议与生成编排
-- `services/`：功能总入口（`flow_service.py`、`music_service.py`）、内存任务调度与参考图上传缓存（`cache.db`）
+- `services/`：业务编排、内存任务调度与参考图上传缓存
 - `cli/`：登录、服务与 MCP 启动入口（`login` / `serve` / `mcp run`）
-- `mcp_server/`：MCP 服务与 `tools/` 工具模块（避开第三方 `mcp` 包名冲突）
+- `mcp_server/`：MCP 服务与 `tools/` 工具模块
+
+</details>
 
 ## 致谢
 
