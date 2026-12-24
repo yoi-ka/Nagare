@@ -346,7 +346,7 @@ def resolve_video_target(
 
     spec = catalog.find_video_model(model_key)
     if spec is None or not spec.enabled:
-        avail = sorted(m.family_id for m in catalog.video_models if m.enabled)
+        avail = sorted(m.label for m in catalog.video_models if m.enabled)
         raise ConfigurationError(
             detail=f"Video model {model_key!r} is not available in this account's Flow catalog.",
             remediation_hint=f"Choose an enabled model: {', '.join(avail)}.",
@@ -381,7 +381,7 @@ def resolve_video_target(
     if variant is None:
         raise ConfigurationError(
             detail=(
-                f"No video variant matches model={spec.family_id!r}, mode={mode!r}, "
+                f"No video variant matches model={spec.label!r}, mode={mode!r}, "
                 f"duration={request.duration}, resolution={request.resolution}, "
                 f"aspect={request.aspect.value!r}, tier={tier}."
             ),

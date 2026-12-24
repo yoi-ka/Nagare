@@ -15,8 +15,16 @@ _VIDEO_FAMILY_ALIASES: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _norm_key(name: str) -> str:
+_EMOJI_RE = re.compile(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]+")
+
+
+def normalize_model_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+
+
+def clean_model_label(label: str) -> str:
+    cleaned = " ".join(_EMOJI_RE.sub("", label).split())
+    return cleaned or label.strip()
 
 
 @dataclass(frozen=True)
@@ -37,14 +45,14 @@ class ImageModelSpec:
     aliases: tuple[str, ...] = ()
 
     def matches(self, name: str) -> bool:
-        norm = _norm_key(name)
+        norm = normalize_model_key(name)
         if norm in (
-            _norm_key(self.wire_key),
-            _norm_key(self.family_id),
-            _norm_key(self.label),
+            normalize_model_key(self.wire_key),
+            normalize_model_key(self.family_id),
+            normalize_model_key(self.label),
         ):
             return True
-        return any(_norm_key(a) == norm for a in self.aliases)
+        return any(normalize_model_key(a) == norm for a in self.aliases)
 
 
 @dataclass(frozen=True)
@@ -134,12 +142,12 @@ class VideoModelSpec:
         return max((v.ref_cap for v in self.variants), default=0)
 
     def matches(self, name: str) -> bool:
-        norm = _norm_key(name)
-        if norm in (_norm_key(self.family_id), _norm_key(self.label)):
+        norm = normalize_model_key(name)
+        if norm in (normalize_model_key(self.family_id), normalize_model_key(self.label)):
             return True
-        if any(_norm_key(a) == norm for a in self.aliases):
+        if any(normalize_model_key(a) == norm for a in self.aliases):
             return True
-        return any(_norm_key(v.wire_key) == norm for v in self.variants)
+        return any(normalize_model_key(v.wire_key) == norm for v in self.variants)
 
 
 @dataclass(frozen=True)
@@ -185,7 +193,7 @@ class ModelCatalog:
         for spec in pool:
             if spec.matches(name):
                 return spec
-        if (alias := _VIDEO_FAMILY_ALIASES.get(_norm_key(name))) is not None:
+        if (alias := _VIDEO_FAMILY_ALIASES.get(normalize_model_key(name))) is not None:
             for spec in pool:
                 if spec.matches(alias):
                     return spec
@@ -204,8 +212,8 @@ class ModelCatalog:
         spec = self.find_video_model(family_or_key, include_upsamplers=True)
         if spec is None:
             return None
-        norm_key = _norm_key(family_or_key)
-        exact = [v for v in spec.variants if _norm_key(v.wire_key) == norm_key]
+        norm_key = normalize_model_key(family_or_key)
+        exact = [v for v in spec.variants if normalize_model_key(v.wire_key) == norm_key]
         candidates = exact if exact else [v for v in spec.variants if v.mode == mode]
         if exact and mode:
             candidates = [v for v in candidates if v.mode == mode]

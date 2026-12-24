@@ -52,7 +52,7 @@ Workflows & limits:
 - Character-consistent video: prefer two steps — generate and inspect keyframes with `generate_image`, then animate with `generate_video(mode="i2v")`.
 - `i2v` prompts: do not use `@Name` mentions; describe the subject's visual traits directly.
 - Concurrency: run `generate_image` and `image_layers` serially to avoid Flow timeouts and rate/risk throttling.
-- `upscale_video`: match the upsampler to the source video's model family (do not apply `veo_3_1_upsampler_*` to `macaron_cookie` outputs).
+- `upscale_video`: match the upsampler to the source video's model family (do not apply Veo 3.1 upsamplers to Omni 1.2 Flash outputs).
 - Async (`wait=false`): `tasks/get` and `tasks/cancel` are MCP JSON-RPC protocol methods (`io.modelcontextprotocol/tasks` extension), not MCP tools; keep default `wait=true` unless your client natively supports them.\
 """
 

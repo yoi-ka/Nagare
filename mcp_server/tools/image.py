@@ -10,6 +10,7 @@ from flow.schemas import (
     TargetResolution,
     ThinkingLevel,
     is_media_uuid,
+    resolve_image_model,
 )
 from services import default_project, flow_service
 
@@ -119,6 +120,13 @@ async def generate_image(
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
+    if model is not None:
+        try:
+            resolve_image_model(
+                model, catalog=flow_service.get_cached_catalog(resolved_profile)
+            )
+        except ValueError as exc:
+            return bad_param("Invalid Image Model", str(exc))
     project_id = default_project(project_id, project_name, resolved_profile)
 
     log.info(

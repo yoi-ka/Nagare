@@ -215,9 +215,14 @@ async def generate_video(  # NOSONAR
     if isinstance(output := resolve_out_file(out_file), dict):
         return output
 
+    resolved_profile = resolve_and_validate_profile(profile)
+    if isinstance(resolved_profile, dict):
+        return resolved_profile
+
+    cached_catalog = flow_service.get_cached_catalog(resolved_profile)
     if model is not None:
         try:
-            resolve_video_model(model)
+            resolve_video_model(model, catalog=cached_catalog)
         except ValueError as exc:
             return bad_param("Invalid Video Model", str(exc))
 
@@ -227,10 +232,17 @@ async def generate_video(  # NOSONAR
                 "Unsupported duration",
                 f"duration must be one of {list(VIDEO_DURATION_CHOICES)} seconds; got {duration}",
             )
-        effective = resolve_video_model(model) if model is not None else None
+        effective = (
+            resolve_video_model(model, catalog=cached_catalog)
+            if model is not None
+            else None
+        )
         try:
             validate_duration_for_model(
-                effective, duration, end_frame=mode == "i2v" and bool(end_frame)
+                effective,
+                duration,
+                end_frame=mode == "i2v" and bool(end_frame),
+                catalog=cached_catalog,
             )
         except ValueError as exc:
             return bad_param("Unsupported duration for model", str(exc))
@@ -246,9 +258,6 @@ async def generate_video(  # NOSONAR
         return media_err
     assert media is not None
 
-    resolved_profile = resolve_and_validate_profile(profile)
-    if isinstance(resolved_profile, dict):
-        return resolved_profile
     project_id = default_project(project_id, project_name, resolved_profile)
 
     log.info(

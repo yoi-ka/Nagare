@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .model_catalog import ModelCatalog
 
+from .model_catalog import normalize_model_key
+
 
 class Mode(StrEnum):
     T2V = "t2v"
@@ -37,11 +39,11 @@ class VideoModel(StrEnum):
         """将 CLI 别名映射为模型枚举；``None`` 表示沿用 UI 默认模型。"""
         if value is None:
             return None
-        key = value.strip().lower().replace("-", "_").replace(" ", "_")
+        key = normalize_model_key(value)
         if key not in _VIDEO_MODEL_FROM_CLI:
             msg = (
                 f"Unknown video model {value!r}; choose from "
-                f"{sorted({m.value for m in cls})} or aliases {sorted(_VIDEO_MODEL_FROM_CLI)}"
+                f"{sorted(MODEL_LABELS.values())}"
             )
             raise ValueError(
                 msg,
@@ -56,17 +58,26 @@ EDIT_SUPPORTED_MODELS: frozenset[VideoModel] = frozenset({VideoModel.OMNI_1_2_FL
 MAX_EDIT_REFERENCE_IMAGES = 5
 
 
+MODEL_LABELS: Mapping[VideoModel, str] = MappingProxyType(
+    {
+        VideoModel.OMNI_1_2_FLASH: "Omni 1.2 Flash",
+        VideoModel.VEO_3_1_LITE: "Veo 3.1 - Lite",
+        VideoModel.VEO_3_1_LITE_LOWER_PRIORITY: "Veo 3.1 - Lite [Lower Priority]",
+    },
+)
+
 # 供 CLI 别名映射及模型列表枚举复用
 _VIDEO_MODEL_FROM_CLI: dict[str, VideoModel] = {
-    "omni_1.2_flash": VideoModel.OMNI_1_2_FLASH,
     "omni_1_2_flash": VideoModel.OMNI_1_2_FLASH,
-    "omni_1.2": VideoModel.OMNI_1_2_FLASH,
+    "omni_1_2": VideoModel.OMNI_1_2_FLASH,
     "omni": VideoModel.OMNI_1_2_FLASH,
     "flash": VideoModel.OMNI_1_2_FLASH,
+    "macaron_cookie": VideoModel.OMNI_1_2_FLASH,
     "veo_3_1_lite": VideoModel.VEO_3_1_LITE,
     "veo_lite": VideoModel.VEO_3_1_LITE,
     "lite": VideoModel.VEO_3_1_LITE,
     "veo_3_1_lite_lower_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
+    "veo_3_1_lite_low_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
     "veo_lite_lp": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
     "lite_lp": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
     "lower_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
@@ -109,7 +120,7 @@ def resolve_video_model(
     """Resolve CLI alias or live catalog video family/key; passes through new server names."""
     if value is None:
         return None
-    key = value.strip().lower().replace("-", "_").replace(" ", "_")
+    key = normalize_model_key(value)
     if key in _VIDEO_MODEL_FROM_CLI:
         return _VIDEO_MODEL_FROM_CLI[key]
 
@@ -122,19 +133,14 @@ def resolve_video_model(
                 return spec.family_id
         if _VIDEO_WIRE_KEY_RE.fullmatch(value.strip()):
             return value.strip()
-        avail = sorted(
-            {
-                *(m.family_id for m in catalog.video_models if m.enabled),
-                *_VIDEO_MODEL_FROM_CLI,
-            }
-        )
+        avail = sorted({m.label for m in catalog.video_models if m.enabled})
         raise ValueError(f"Unknown video model {value!r}; choose from {avail}")
 
     if _VIDEO_WIRE_KEY_RE.fullmatch(value.strip()):
         return value.strip()
     msg = (
         f"Unknown video model {value!r}; choose from "
-        f"{sorted({m.value for m in VideoModel})} or aliases {sorted(_VIDEO_MODEL_FROM_CLI)}"
+        f"{sorted(MODEL_LABELS.values())}"
     )
     raise ValueError(msg)
 
@@ -206,7 +212,11 @@ def validate_duration_for_model(
         ) from exc
     choices = duration_choices_for(model, catalog=catalog)
     if seconds not in choices:
-        model_label = model.value if isinstance(model, VideoModel) else model
+        model_label = (
+            MODEL_LABELS.get(model, model.value)
+            if isinstance(model, VideoModel)
+            else model
+        )
         name = (
             f"model {model_label!r}"
             if model_label is not None
@@ -215,11 +225,11 @@ def validate_duration_for_model(
         if seconds > max(choices):
             raise ValueError(
                 f"{name} caps at {max(choices)}s; duration {seconds} "
-                "is only available for omni_1_2_flash"
+                "is only available for 'Omni 1.2 Flash'"
             )
         raise ValueError(
             f"duration must be one of {list(choices)} seconds for {name}, got {duration}. "
-            "Use explicit omni-1.2-flash for any integer duration 3–15."
+            "Use 'Omni 1.2 Flash' for any integer duration 3–15."
         )
     if (
         end_frame
@@ -227,7 +237,7 @@ def validate_duration_for_model(
         and seconds > OMNI_1_2_END_FRAME_MAX_S
     ):
         raise ValueError(
-            f"model 'omni_1_2_flash' keeps an end frame only up to "
+            f"model 'Omni 1.2 Flash' keeps an end frame only up to "
             f"{OMNI_1_2_END_FRAME_MAX_S}s; at {seconds}s Flow drops the end frame and bills "
             f"a start-only clip. Use a duration of {OMNI_1_2_END_FRAME_MAX_S} or "
             "less, or drop the end frame."

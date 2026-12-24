@@ -2,6 +2,7 @@ from typing import Any, Literal
 
 from flow.schemas import (
     IMAGE_MODEL_LABELS,
+    VIDEO_MODEL_LABELS,
     ImageModel,
     ImageModelSpec,
     ModelCatalog,
@@ -78,8 +79,7 @@ def build_catalog() -> dict[str, Any]:
     """组装图像与视频模型及宽高比目录。"""
     image_models = [
         {
-            "name": m.value,
-            "label": IMAGE_MODEL_LABELS[m],
+            "name": IMAGE_MODEL_LABELS[m],
             "ref_cap": image_reference_cap_for(m),
             "default": m is ImageModel.BELUGA_THINKING_MED,
         }
@@ -91,7 +91,8 @@ def build_catalog() -> dict[str, Any]:
     ]
     video_models = [
         {
-            "name": m.value,
+            "name": VIDEO_MODEL_LABELS[m],
+            "default": m is VideoModel.OMNI_1_2_FLASH,
             "ref_cap": video_reference_cap_for(m),
             "max_duration": max_duration_for(m),
             "durations": list(duration_choices_for(m)),
@@ -105,8 +106,13 @@ def build_catalog() -> dict[str, Any]:
     ]
     return {
         "source": "static",
-        "image": {"models": image_models, "aspects": image_aspects},
+        "image": {
+            "default": IMAGE_MODEL_LABELS[ImageModel.BELUGA_THINKING_MED],
+            "models": image_models,
+            "aspects": image_aspects,
+        },
         "video": {
+            "default": VIDEO_MODEL_LABELS[VideoModel.OMNI_1_2_FLASH],
             "models": video_models,
             "aspects": video_aspects,
             "tiers": [t.value for t in VideoTier],
@@ -118,9 +124,7 @@ def _live_image_entry(
     spec: ImageModelSpec, *, tier: int | None = None
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
-        "name": spec.wire_key,
-        "family": spec.family_id,
-        "label": spec.label,
+        "name": spec.label,
         "enabled": spec.enabled,
         "default": spec.is_default,
         "ref_cap": spec.ref_cap,
@@ -144,8 +148,7 @@ def _live_video_entry(
     spec: VideoModelSpec, *, tier: int | None = None
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
-        "name": spec.family_id,
-        "label": spec.label,
+        "name": spec.label,
         "enabled": spec.enabled,
         "default": spec.is_default,
         "modes": list(spec.modes),
@@ -183,11 +186,25 @@ def build_catalog_from_live(
         for ratio, wire in video_aspect_choices().items()
         if ratio in _VIDEO_CLI_ASPECTS
     ]
+    default_image = (
+        catalog.find_image_model(catalog.default_image_family)
+        if catalog.default_image_family
+        else None
+    )
+    default_video = (
+        catalog.find_video_model(catalog.default_video_family)
+        if catalog.default_video_family
+        else None
+    )
     return {
         "source": catalog.source,
         "account_tier": tier,
         "image": {
-            "default": catalog.default_image_family,
+            "default": (
+                default_image.label
+                if default_image is not None
+                else catalog.default_image_family
+            ),
             "models": [_live_image_entry(m, tier=tier) for m in catalog.image_models],
             "upsamplers": [
                 _live_image_entry(m, tier=tier) for m in catalog.image_upsamplers
@@ -195,7 +212,11 @@ def build_catalog_from_live(
             "aspects": image_aspects,
         },
         "video": {
-            "default": catalog.default_video_family,
+            "default": (
+                default_video.label
+                if default_video is not None
+                else catalog.default_video_family
+            ),
             "models": [_live_video_entry(m, tier=tier) for m in catalog.video_models],
             "upsamplers": [
                 _live_video_entry(m, tier=tier) for m in catalog.video_upsamplers

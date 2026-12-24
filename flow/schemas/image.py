@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .model_catalog import ModelCatalog
 
+from .model_catalog import normalize_model_key
+
 __all__ = [
     "Aspect",
     "GenerateImageRequest",
@@ -100,12 +102,11 @@ class Model(StrEnum):
         """将 CLI 别名映射为模型枚举，``None`` 默认返回 BELUGA_THINKING_MED。"""
         if cli is None:
             return cls.BELUGA_THINKING_MED
-        key = cli.strip().lower()
+        key = normalize_model_key(cli)
         if key not in _MODEL_FROM_CLI:
             msg = (
                 f"Unknown image model {cli!r}; choose from "
-                f"{sorted({m.value for m in cls})} or aliases "
-                f"{sorted(_MODEL_FROM_CLI)}"
+                f"{sorted(MODEL_LABELS.values())}"
             )
             raise ValueError(
                 msg,
@@ -178,27 +179,32 @@ _ASPECT_FROM_CLI: Mapping[str, Aspect] = MappingProxyType(
 
 _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
     {
-        "narwhal": Model.NARWHAL,
+        "nano_banana_2_1": Model.NARWHAL,
+        "nano_banana_2": Model.NARWHAL,
+        "nano_2_1": Model.NARWHAL,
         "nano2": Model.NARWHAL,
-        "nano-2.1": Model.NARWHAL,
-        "nano-banana-2": Model.NARWHAL,
+        "beluga": Model.NARWHAL,
+        "beluga_display": Model.NARWHAL,
+        "narwhal": Model.NARWHAL,
+        "nano_banana_pro": Model.GEM_PIX_2,
+        "nano_pro": Model.GEM_PIX_2,
         "gem_pix_2": Model.GEM_PIX_2,
-        "nano-pro": Model.GEM_PIX_2,
+        "nano_banana_2_lite": Model.HARBOR_SEAL,
+        "nano2_lite": Model.HARBOR_SEAL,
+        "nano_lite": Model.HARBOR_SEAL,
         "harbor_seal": Model.HARBOR_SEAL,
-        "nano2-lite": Model.HARBOR_SEAL,
-        "nano-lite": Model.HARBOR_SEAL,
+        "nano_banana_3": Model.BELUGA_THINKING_MED,
+        "nano_3": Model.BELUGA_THINKING_MED,
+        "nano3": Model.BELUGA_THINKING_MED,
         "beluga_thinking_med": Model.BELUGA_THINKING_MED,
         "paper_volcano": Model.BELUGA_THINKING_MED,
-        "nano3": Model.BELUGA_THINKING_MED,
-        "nano-3": Model.BELUGA_THINKING_MED,
-        "nano-banana-3": Model.BELUGA_THINKING_MED,
     },
 )
 
 # 仅用于展示，勿用于 UI 菜单文本匹配（多语言约束）
 MODEL_LABELS: Mapping[Model, str] = MappingProxyType(
     {
-        Model.NARWHAL: "Nano Banana 2",
+        Model.NARWHAL: "Nano Banana 2.1",
         Model.GEM_PIX_2: "Nano Banana Pro",
         Model.HARBOR_SEAL: "Nano Banana 2 Lite",
         Model.BELUGA_THINKING_MED: "Nano Banana 3",
@@ -234,7 +240,7 @@ def resolve_image_model(
                     return spec.wire_key
         return Model.BELUGA_THINKING_MED
 
-    key = cli.strip().lower()
+    key = normalize_model_key(cli)
     if key in _MODEL_FROM_CLI:
         return _MODEL_FROM_CLI[key]
 
@@ -247,16 +253,14 @@ def resolve_image_model(
                 return spec.wire_key
         if _IMAGE_WIRE_KEY_RE.fullmatch(cli.strip()):
             return cli.strip()
-        avail = sorted(
-            {*(m.wire_key for m in catalog.image_models if m.enabled), *_MODEL_FROM_CLI}
-        )
+        avail = sorted({m.label for m in catalog.image_models if m.enabled})
         raise ValueError(f"Unknown image model {cli!r}; choose from {avail}")
 
     if _IMAGE_WIRE_KEY_RE.fullmatch(cli.strip()):
         return cli.strip()
     msg = (
         f"Unknown image model {cli!r}; choose from "
-        f"{sorted({m.value for m in Model})} or aliases {sorted(_MODEL_FROM_CLI)}"
+        f"{sorted(MODEL_LABELS.values())}"
     )
     raise ValueError(msg)
 

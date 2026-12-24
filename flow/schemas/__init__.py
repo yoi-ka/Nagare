@@ -39,6 +39,8 @@ from .model_catalog import (
     ModelCatalog,
     VideoModelSpec,
     VideoVariantSpec,
+    clean_model_label,
+    normalize_model_key,
 )
 from .transport import (
     FlowTransportStrategy,
@@ -64,6 +66,7 @@ from .video import (
     resolve_video_model,
     validate_duration_for_model,
 )
+from .video import MODEL_LABELS as VIDEO_MODEL_LABELS
 from .video import Aspect as VideoAspect
 from .video import Mode as VideoMode
 from .video import Tier as VideoTier
@@ -86,6 +89,7 @@ __all__ = [
     "IMAGE_MODEL_LABELS",
     "MAX_EXTEND_REFERENCE_IMAGES",
     "VIDEO_DURATION_CHOICES",
+    "VIDEO_MODEL_LABELS",
     "VOICES",
     "Character",
     "CreatedCharacter",
@@ -129,12 +133,14 @@ __all__ = [
     "VideoVariantSpec",
     "Voice",
     "canonical_voice",
+    "clean_model_label",
     "duration_choices_for",
     "image_aspect_choices",
     "image_reference_cap_for",
     "images_missing_warning",
     "is_media_uuid",
     "max_duration_for",
+    "normalize_model_key",
     "resolution_downgraded_warning",
     "resolve_image_model",
     "resolve_video_model",

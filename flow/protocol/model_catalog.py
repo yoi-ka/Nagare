@@ -10,6 +10,7 @@ from ..schemas import (
     ModelCatalog,
     VideoModelSpec,
     VideoVariantSpec,
+    clean_model_label,
 )
 from ._json import as_list
 
@@ -235,7 +236,7 @@ def _parse_video_families(
         )
         spec = VideoModelSpec(
             family_id=family_id,
-            label=label,
+            label=clean_model_label(label),
             enabled=enabled,
             is_upsampler=is_upsampler,
             is_default=(family_id == default_family),
@@ -289,7 +290,7 @@ def _parse_image_families(
         spec = ImageModelSpec(
             family_id=family_id,
             wire_key=wire_key,
-            label=label,
+            label=clean_model_label(label),
             enabled=enabled,
             is_upsampler=is_upsampler,
             is_default=(family_id == default_family),
