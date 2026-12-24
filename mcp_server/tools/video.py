@@ -25,6 +25,7 @@ from ..server import server
 from ._common import (
     DEFAULT_PROFILE,
     EntityNamesParam,
+    OutDirParam,
     OutFileParam,
     VideoEntitiesParam,
     WaitParam,
@@ -287,7 +288,7 @@ async def generate_video(  # NOSONAR
     name="upscale_video",
     description=(
         "Upscale or export a Flow video by media_id to '4k' (Ultra; spends credits), "
-        "'1080p', '720p', or '270p' (GIF)."
+        "'1080p', '720p', or '270p' (GIF). Set max_credits to cap billed quote."
     ),
 )
 @guarded
@@ -296,7 +297,7 @@ async def upscale_video(
     scale: str = "1080p",
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     project_id: str | None = None,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
@@ -351,7 +352,8 @@ async def upscale_video(
     name="extend_video",
     description=(
         "Extend a local video or Flow clip UUID by 3-10s, with optional 0-3 "
-        "reference_images, aspect (9:16/16:9), and max_credits cap."
+        "reference_images, aspect (9:16/16:9), and max_credits cap. "
+        "Clip UUIDs require project_id."
     ),
 )
 @guarded

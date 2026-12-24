@@ -4,7 +4,7 @@ import re
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -17,6 +17,7 @@ from pydantic import (
 )
 from pydantic_settings import (
     BaseSettings,
+    NoDecode,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
@@ -33,6 +34,14 @@ def _truthy(value: object) -> bool:
 
 
 DEFAULT_PORT = 2050
+
+DISABLEABLE_TOOL_GROUPS: tuple[str, ...] = (
+    "image",
+    "video",
+    "music",
+    "character",
+    "media",
+)
 
 
 class LogLevel(StrEnum):
@@ -189,6 +198,7 @@ class Settings(BaseSettings):
     home: Path = Field(default_factory=paths.default_home)
     output_dir: Path = Field(default_factory=paths.default_output_dir)
     max_credits: int | None = Field(default=None, ge=0)
+    disabled_tool_groups: Annotated[tuple[str, ...], NoDecode] = ()
     history_prompts: Literal["store", "redacted"] = "store"
     profile: str | None = None
     auth_login_timeout: int = Field(default=600, ge=1, le=86400)
@@ -211,6 +221,49 @@ class Settings(BaseSettings):
     log_format: LogFormat = LogFormat.TEXT
     daemon_token: SecretStr | None = None
     port: int = Field(default=DEFAULT_PORT, ge=1, le=65535)
+
+    @field_validator("disabled_tool_groups", mode="before")
+    @classmethod
+    def _validate_disabled_tool_groups(cls, v: object) -> tuple[str, ...]:
+        if v is None:
+            return ()
+        items: list[object]
+        if isinstance(v, str):
+            text = v.strip()
+            if not text:
+                return ()
+            if text.startswith("["):
+                parsed = json.loads(text)
+                if not isinstance(parsed, list):
+                    raise ValueError(
+                        "disabled_tool_groups JSON value must be a list of names"
+                    )
+                items = parsed
+            else:
+                items = [part for part in text.split(",") if part.strip()]
+        elif isinstance(v, (list, tuple, set)):
+            items = list(v)
+        else:
+            raise ValueError(
+                "disabled_tool_groups must be a list or comma-separated string"
+            )
+
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in items:
+            if not isinstance(raw, str):
+                raise ValueError(f"Invalid tool group name: {raw!r}")
+            name = raw.strip().lower()
+            if not name:
+                continue
+            if name not in DISABLEABLE_TOOL_GROUPS:
+                raise ValueError(
+                    f"Unknown or non-disableable tool group {raw!r}; choose from {list(DISABLEABLE_TOOL_GROUPS)}"
+                )
+            if name not in seen:
+                seen.add(name)
+                out.append(name)
+        return tuple(out)
 
     @field_validator("home", mode="before")
     @classmethod

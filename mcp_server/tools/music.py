@@ -10,6 +10,7 @@ from services import music_service
 from ..server import server
 from ._common import (
     DEFAULT_PROFILE,
+    OutDirParam,
     WaitParam,
     acquire_rate_limit,
     bad_param,
@@ -46,7 +47,7 @@ async def generate_music(
     download: bool = True,
     audio_format: AudioFormat = "wav",
     cover: bool = False,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     profile: str = DEFAULT_PROFILE,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
@@ -119,7 +120,7 @@ async def edit_music(
     download: bool = True,
     audio_format: AudioFormat = "wav",
     cover: bool = False,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     profile: str = DEFAULT_PROFILE,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
@@ -169,7 +170,7 @@ async def edit_music(
 @guarded
 async def music_stems(
     clip_id: str,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     profile: str = DEFAULT_PROFILE,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
@@ -208,7 +209,7 @@ async def music_clips(
     offset: Annotated[int, Field(ge=0)] = 0,
     audio_format: AudioFormat = "wav",
     cover: bool = False,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     confirm: bool = False,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:

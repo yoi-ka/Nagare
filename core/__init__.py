@@ -14,6 +14,7 @@ from .browser_engine import (
 from .config import (
     CONFIG_FILENAME,
     DEFAULT_PORT,
+    DISABLEABLE_TOOL_GROUPS,
     BrowserEngine,
     Settings,
     get_settings,
@@ -96,6 +97,7 @@ __all__ = [
     "DEFAULT_PORT",
     "DRIVER_STOP_TIMEOUT_S",
     "MAX_IMAGE_BYTES",
+    "DISABLEABLE_TOOL_GROUPS",
     "AuthBrowserRejectedError",
     "AuthExpiredError",
     "AuthLoginTimeoutError",

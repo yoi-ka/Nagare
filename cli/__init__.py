@@ -62,11 +62,25 @@ def main(ctx: click.Context, verbose: bool) -> None:
 @click.option("--host", default="127.0.0.1", show_default=True, help="Host to bind.")
 @click.option("--profile", default=None, help="Default profile for incoming requests.")
 @click.option("--no-spend", is_flag=True, help="Do not register credit-spending generate tools.")
-def serve(port: int | None, host: str, profile: str | None, no_spend: bool) -> None:
+@click.option(
+    "--disable-tool-groups",
+    default=None,
+    help="Comma-separated tool groups to hide: image,video,music,character,media.",
+)
+def serve(
+    port: int | None,
+    host: str,
+    profile: str | None,
+    no_spend: bool,
+    disable_tool_groups: str | None,
+) -> None:
     """Start the Nagare MCP server over Streamable HTTP (/mcp)."""
     _activate_no_spend(no_spend)
     if profile:
         os.environ["NAGARE_PROFILE"] = profile
+        reset_settings()
+    if disable_tool_groups is not None:
+        os.environ["NAGARE_DISABLED_TOOL_GROUPS"] = disable_tool_groups
         reset_settings()
 
     settings = get_settings()
@@ -122,7 +136,14 @@ def mcp() -> None:
 @mcp.command("run")
 @click.option("--profile", default=None, envvar="NAGARE_PROFILE", help="Profile to use.")
 @click.option("--no-spend", is_flag=True, help="Do not register credit-spending generate tools.")
-def mcp_run(profile: str | None, no_spend: bool) -> None:
+@click.option(
+    "--disable-tool-groups",
+    default=None,
+    help="Comma-separated tool groups to hide: image,video,music,character,media.",
+)
+def mcp_run(
+    profile: str | None, no_spend: bool, disable_tool_groups: str | None
+) -> None:
     """Start the MCP server over stdio transport."""
     from mcp_server import main_stdio
 
@@ -130,6 +151,9 @@ def mcp_run(profile: str | None, no_spend: bool) -> None:
         os.environ["NAGARE_PROFILE"] = profile
         reset_settings()
         sys.stderr.write(f"[nagare] MCP server using profile: {profile}\n")
+    if disable_tool_groups is not None:
+        os.environ["NAGARE_DISABLED_TOOL_GROUPS"] = disable_tool_groups
+        reset_settings()
 
     _activate_no_spend(no_spend)
     main_stdio()

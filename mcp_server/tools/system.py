@@ -41,7 +41,10 @@ async def list_models(
     name="get_credits",
     description=(
         "Read credit balance for one profile or all_profiles=true. "
-        "Set refresh=true to renew an expired session. Includes music_credits when Flow Music is signed in."
+        "Set refresh=true to renew an expired session. "
+        "Use history_limit>0 or since/until (YYYY-MM-DD or ISO timestamp) to include local spend records, "
+        "or history_only=true to read only the ledger without opening a browser. "
+        "Includes music_credits when Flow Music is signed in."
     ),
 )
 @guarded
@@ -49,14 +52,36 @@ async def get_credits(
     profile: str = DEFAULT_PROFILE,
     all_profiles: bool = False,
     refresh: bool = False,
+    history_limit: Annotated[int, Field(ge=0, le=200)] = 0,
+    history_only: bool = False,
+    since: str | None = None,
+    until: str | None = None,
 ) -> dict[str, Any]:
-    """查询单个或全部 profile 的 Flow 积分余额。"""
+    """查询单个或全部 profile 的 Flow 积分余额与本地消费记录。"""
+    try:
+        flow_service.validate_time_range(since, until)
+    except ValueError as exc:
+        return bad_param("Invalid Time Range", str(exc))
     if all_profiles:
-        return await flow_service.get_credits(all_profiles=True, refresh=refresh)
+        return await flow_service.get_credits(
+            all_profiles=True,
+            refresh=refresh,
+            history_limit=history_limit,
+            history_only=history_only,
+            since=since,
+            until=until,
+        )
     resolved = resolve_and_validate_profile(profile)
     if isinstance(resolved, dict):
         return resolved
-    return await flow_service.get_credits(profile=resolved, refresh=refresh)
+    return await flow_service.get_credits(
+        profile=resolved,
+        refresh=refresh,
+        history_limit=history_limit,
+        history_only=history_only,
+        since=since,
+        until=until,
+    )
 
 
 @server.tool(

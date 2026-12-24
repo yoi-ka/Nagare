@@ -55,7 +55,7 @@ _FIXED: dict[str, Entry] = {
     ),
     "download": (
         "partial",
-        "Generation tools download on completion; download_media recovers failed clips.",
+        "Generation tools download on completion; media(action='download') recovers failed clips.",
     ),
     "abort.local": (
         "partial",

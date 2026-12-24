@@ -413,7 +413,7 @@ class DirectHttpTransport(BrowserSessionTransport):
         target = resolve_video_upscale_target(
             scale, info=info, catalog=catalog, tier=credits_info.tier_code
         )
-        cap = resolve_max_credits(max_credits, get_settings().max_credits)
+        cap = resolve_max_credits(max_credits, self._configured_max_credits())
         if target.action == "upsample" and cap is not None:
             enforce_credit_cap(
                 quoted=target.unit_credits,
@@ -472,7 +472,7 @@ class DirectHttpTransport(BrowserSessionTransport):
         catalog, credits_info = await self._load_catalog_and_credits(
             source, project_id, profile_dir
         )
-        cap = resolve_max_credits(max_credits, get_settings().max_credits)
+        cap = resolve_max_credits(max_credits, self._configured_max_credits())
         if source_video is not None and (
             upload_cache is None or "source" not in upload_cache
         ):
@@ -573,7 +573,7 @@ class DirectHttpTransport(BrowserSessionTransport):
         catalog, credits_info = await self._load_catalog_and_credits(
             source, project_id, profile_dir
         )
-        cap = resolve_max_credits(request.max_credits, get_settings().max_credits)
+        cap = resolve_max_credits(request.max_credits, self._configured_max_credits())
         if request.source_video is not None and (
             upload_cache is None or "source" not in upload_cache
         ):
@@ -640,6 +640,15 @@ class DirectHttpTransport(BrowserSessionTransport):
                 on_started=on_started,
             ),
         )
+
+    def _configured_max_credits(self) -> int | None:
+        profile_name = (
+            self._profile_dir.name.removeprefix("profile_")
+            if self._profile_dir is not None
+            and self._profile_dir.name.startswith("profile_")
+            else None
+        )
+        return get_settings().max_credits_for(profile_name)
 
     def _check_budget(
         self, *, quoted: int | None, cap: int | None, credits: int, route: str
@@ -780,10 +789,11 @@ class DirectHttpTransport(BrowserSessionTransport):
             if target.unit_credits is not None
             else None
         )
-        if request.max_credits is not None:
+        cap = resolve_max_credits(request.max_credits, self._configured_max_credits())
+        if cap is not None:
             enforce_credit_cap(
                 quoted=total_credits,
-                max_credits=request.max_credits,
+                max_credits=cap,
                 route=f"batchexecute:{target.rpcid}",
             )
         if total_credits is not None and credits_info.credits < total_credits:

@@ -25,15 +25,16 @@ from flow.schemas import (
     GenerateVideoRequest,
     GenerationCheckpoint,
     MigratedExtendRequest,
-    ProjectInfo,
     VideoResult,
     VideoStarted,
     images_missing_warning,
     resolution_downgraded_warning,
 )
 
+from .credits import read_credit_balance, record_spend
 from .generation import (
     client_visibility,
+    resolve_or_create_project,
     slugify_project_name,
 )
 from .mentions import resolve_and_apply
@@ -110,13 +111,13 @@ async def execute_image_generation(
         out_dir=out_dir,
         settings=settings,
     ) as client:
-        project_title = project_name or "nagare images"
-        if project_id:
-            project_flow_id = project_id
-            project = ProjectInfo(project_id=project_id, title=project_title)
-        else:
-            project = await client.create_project(title=project_title)
-            project_flow_id = project.project_id
+        credits_before = await read_credit_balance(client)
+        project_flow_id = await resolve_or_create_project(
+            client,
+            project_id=project_id,
+            project_name=project_name,
+            fallback_title="nagare images",
+        )
         task.project_id = project_flow_id
 
         req = await resolve_and_apply(
@@ -158,6 +159,7 @@ async def execute_image_generation(
                     settings.output_dir, job_id=img.media_name, index=i
                 )
             saved_paths.append(await client.download_image(img, target))
+        credits_after = await read_credit_balance(client)
 
     task.warnings.extend(images_missing_warning(req.count, len(images)))
     task.warnings.extend(
@@ -166,6 +168,16 @@ async def execute_image_generation(
         )
     )
     first = images[0] if images else None
+    spend = record_spend(
+        profile=profile_name,
+        operation=f"image_{task.task_type}",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        model=str(req.model) if req.model else None,
+        project_id=project_flow_id,
+        media_id=first.media_name if first else None,
+        prompt=req.prompt,
+    )
     return {
         "project_id": project_flow_id,
         "media_id": first.media_name if first else None,
@@ -174,6 +186,7 @@ async def execute_image_generation(
         "dimensions": [list(img.dimensions) for img in images],
         "files": [str(p) for p in saved_paths],
         "retried": first.retried if first else False,
+        **spend,
     }
 
 
@@ -211,9 +224,13 @@ async def execute_video_generation(
         out_dir=out_dir,
         settings=settings,
     ) as client:
-        if project_id is None and project_name:
-            created = await client.create_project(title=project_name)
-            project_id = created.project_id
+        credits_before = await read_credit_balance(client)
+        project_id = await resolve_or_create_project(
+            client,
+            project_id=project_id,
+            project_name=project_name,
+            fallback_title=slugify_project_name(req.prompt),
+        )
         task.project_id = project_id
         req = await resolve_and_apply(client, req, path="video", project_id=project_id)
         result = await client.generate_video(
@@ -226,7 +243,19 @@ async def execute_video_generation(
         )
         result = _relocate_video_output_file(result, output_file)
         _assert_video_succeeded(result, result.status.media_id)
+        credits_after = await read_credit_balance(client)
 
+    spend = record_spend(
+        profile=profile_name,
+        operation=f"video_{req.mode.value}",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        quoted_credits=result.quoted_credits,
+        model=str(req.model) if req.model else None,
+        project_id=result.project_id or project_id,
+        media_id=result.status.media_id,
+        prompt=req.prompt,
+    )
     files = (
         [str(p) for p in result.local_paths]
         if result.local_paths
@@ -238,6 +267,7 @@ async def execute_video_generation(
         "workflow_id": result.workflow_id,
         "files": files,
         "retried": result.retried,
+        **spend,
     }
 
 
@@ -283,12 +313,13 @@ async def execute_video_extend(
         out_dir=out_dir,
         settings=settings,
     ) as client:
-        if project_id is None:
-            created = await client.create_project(
-                title=project_name or slugify_project_name(req.prompt)
-            )
-            project_id = created.project_id
-        resolved_project = str(project_id)
+        credits_before = await read_credit_balance(client)
+        resolved_project = await resolve_or_create_project(
+            client,
+            project_id=project_id,
+            project_name=project_name,
+            fallback_title=slugify_project_name(req.prompt),
+        )
         task.project_id = resolved_project
 
         outcome, target = await client.extend_video_migrated(
@@ -304,6 +335,7 @@ async def execute_video_extend(
             on_started=on_started,
             on_checkpoint=on_checkpoint,
         )
+        credits_after = await read_credit_balance(client)
 
     if target is None:
         raise FlowApiError(
@@ -316,12 +348,24 @@ async def execute_video_extend(
             ),
         )
 
+    spend = record_spend(
+        profile=profile_name,
+        operation="extend_video",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        quoted_credits=outcome.quoted_credits,
+        model=outcome.model_key,
+        project_id=resolved_project,
+        media_id=outcome.record.media_id,
+        prompt=req.prompt,
+    )
     return {
         "project_id": resolved_project,
         "media_id": outcome.record.media_id,
         "workflow_id": outcome.record.workflow_id,
         "files": [str(target)],
         "retried": False,
+        **spend,
     }
 
 
@@ -361,12 +405,13 @@ async def execute_video_edit(
         out_dir=out_dir,
         settings=settings,
     ) as client:
-        if project_id is None:
-            created = await client.create_project(
-                title=project_name or slugify_project_name(req.prompt)
-            )
-            project_id = created.project_id
-        resolved_project = str(project_id)
+        credits_before = await read_credit_balance(client)
+        resolved_project = await resolve_or_create_project(
+            client,
+            project_id=project_id,
+            project_name=project_name,
+            fallback_title=slugify_project_name(req.prompt),
+        )
         task.project_id = resolved_project
         result = await client.edit_video(
             req=req,
@@ -378,11 +423,24 @@ async def execute_video_edit(
         )
         result = _relocate_video_output_file(result, output_file)
         _assert_video_succeeded(result, result.status.media_id)
+        credits_after = await read_credit_balance(client)
 
+    spend = record_spend(
+        profile=profile_name,
+        operation="edit_video",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        quoted_credits=result.quoted_credits,
+        model=str(req.model) if req.model else None,
+        project_id=result.project_id or resolved_project,
+        media_id=result.status.media_id,
+        prompt=req.prompt,
+    )
     return {
         "project_id": result.project_id or resolved_project,
         "media_id": result.status.media_id,
         "workflow_id": result.workflow_id,
         "files": [str(result.local_path)] if result.local_path else [],
         "retried": result.retried,
+        **spend,
     }

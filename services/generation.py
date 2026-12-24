@@ -1,7 +1,10 @@
 import re
 
-from core import ConfigurationError, Settings, get_settings
+from core import ConfigurationError, Settings, get_logger, get_settings
+from flow.client import FlowApiClient
 from flow.http import BrowserVisibility, plan_visibility
+
+log = get_logger(__name__)
 
 FLOW_ID_RE = re.compile(r"^[A-Za-z0-9\-]{1,128}$")
 
@@ -44,6 +47,29 @@ def resolve_extend_project(
             f"project_id is required: {command} needs the owning project for this clip."
         )
     return resolved
+
+
+async def resolve_or_create_project(
+    client: FlowApiClient,
+    *,
+    project_id: str | None,
+    project_name: str | None,
+    fallback_title: str,
+) -> str:
+    """解析目标项目：优先显式 ID / 新建指定名称；未指定时复用最近活动项目，无项目再新建。"""
+    if project_id:
+        return project_id
+    if project_name:
+        return (await client.create_project(title=project_name)).project_id
+    existing = await client.list_projects(limit=1)
+    if existing:
+        log.info(
+            "project.reused_recent",
+            project_id=existing[0].project_id,
+            title=existing[0].title,
+        )
+        return existing[0].project_id
+    return (await client.create_project(title=fallback_title)).project_id
 
 
 def client_visibility(settings: Settings) -> BrowserVisibility:

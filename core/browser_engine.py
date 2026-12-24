@@ -72,7 +72,7 @@ async def _force_close_browser(context: Any, *, owner: str) -> None:
             )
     except Exception:
         # persistent context 未暴露 Chrome PID 供进程树强杀
-        logger.error(
+        logger.warning(
             "browser_teardown.force_close_failed",
             owner=owner,
             remediation=(

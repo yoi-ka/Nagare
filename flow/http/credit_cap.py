@@ -17,5 +17,9 @@ def enforce_credit_cap(
 
 
 def resolve_max_credits(cli_value: int | None, configured: int | None) -> int | None:
-    """Use an explicit CLI cap when supplied; otherwise use the environment setting."""
-    return cli_value if cli_value is not None else configured
+    """配置值为硬上限，调用参数仅可进一步收紧而不能放宽。"""
+    if cli_value is None:
+        return configured
+    if configured is None:
+        return cli_value
+    return min(cli_value, configured)

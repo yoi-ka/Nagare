@@ -18,6 +18,7 @@ from ._common import (
     DEFAULT_PROFILE,
     EntityNamesParam,
     ImageEntitiesParam,
+    OutDirParam,
     OutFileParam,
     WaitParam,
     bad_param,
@@ -159,7 +160,7 @@ async def upscale_image(
     media_id: str,
     scale: str = "2k",
     project_id: str | None = None,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
@@ -219,7 +220,7 @@ async def image_svg(  # noqa: PLR0913
     aspect: str = "1:1",
     save_layers: bool = False,
     project_id: str | None = None,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
@@ -290,7 +291,7 @@ async def image_layers(
     source: str,
     prompt: str | None = None,
     project_id: str | None = None,
-    out_dir: str | None = None,
+    out_dir: OutDirParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """将图片拆分为独立栅格图层。"""

@@ -28,14 +28,21 @@ log = get_logger()
 
 DEFAULT_PROFILE = "default"
 
+_OUT_DIR_DESCRIPTION = (
+    "Optional output directory path within the configured output directory."
+)
+OutDirParam = Annotated[str | None, Field(description=_OUT_DIR_DESCRIPTION)]
+
 _OUT_FILE_DESCRIPTION = (
     "Optional output file path within the configured output directory."
 )
 OutFileParam = Annotated[str | None, Field(description=_OUT_FILE_DESCRIPTION)]
 
 _WAIT_DESCRIPTION = (
-    "true (default): block until done. false: run in background and return "
-    "{status: 'pending', task_id} (poll via tasks/get, cancel via tasks/cancel)."
+    "true (default): block until done. false: enqueue in background and return "
+    "{status: 'pending', task_id}; polled/cancelled via MCP JSON-RPC protocol "
+    "methods tasks/get and tasks/cancel (io.modelcontextprotocol/tasks extension, "
+    "not MCP tools) — keep true unless your client supports them."
 )
 WaitParam = Annotated[bool, Field(description=_WAIT_DESCRIPTION)]
 
@@ -308,6 +315,7 @@ __all__ = [
     "DEFAULT_PROFILE",
     "EntityNamesParam",
     "ImageEntitiesParam",
+    "OutDirParam",
     "OutFileParam",
     "TokenBucket",
     "VideoEntitiesParam",

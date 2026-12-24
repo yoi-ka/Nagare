@@ -3,6 +3,7 @@
   "output_dir": "~/Downloads/nagare",
   "port": 2050,
   "max_credits": 10,
+  "disabled_tool_groups": [],
   "browser": {
     "cdp_url": null,
     "channel": "chrome",

@@ -92,7 +92,7 @@ async def set_archived_media_service(
         parts = [f"media_id={clean_id!r}", f"project_id={resolved_project!r}"]
         if profile:
             parts.append(f"profile={profile!r}")
-        restore_hint = f"Call media_restore with {', '.join(parts)}."
+        restore_hint = f"Call media with action='restore', {', '.join(parts)}."
 
     return MediaTrashResult(
         media_id=clean_id,

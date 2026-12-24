@@ -18,7 +18,7 @@ from core import (
     video_output_dir,
 )
 from flow.client import FlowApiClient
-from flow.http import plan_visibility
+from flow.http import plan_visibility, resolve_max_credits
 from flow.protocol import get_cached_catalog, set_cached_catalog
 from flow.schemas import (
     VOICES,
@@ -43,7 +43,13 @@ from flow.schemas import (
 from . import music_service
 from .credits import inspect_all_profiles as inspect_all_credit_profiles
 from .credits import inspect_profile as inspect_credit_profile
-from .generation import slugify_project_name
+from .credits import (
+    parse_time_bound,
+    read_credit_balance,
+    read_spend_history,
+    record_spend,
+)
+from .generation import resolve_or_create_project, slugify_project_name
 from .media_recovery import download_media as recover_media_service
 from .media_trash import restore_media_service, trash_media_service
 from .mentions import parse_mentions
@@ -191,17 +197,55 @@ def capabilities(*, no_spend: bool = False) -> dict[str, Any]:
     return current_capabilities(no_spend=no_spend)
 
 
+def validate_time_range(since: str | None, until: str | None) -> None:
+    """校验 since/until 时间边界格式与先后顺序，非法时抛出 ValueError。"""
+    since_dt = parse_time_bound(since, end=False) if since is not None else None
+    until_dt = parse_time_bound(until, end=True) if until is not None else None
+    if since_dt is not None and until_dt is not None and since_dt > until_dt:
+        raise ValueError("'since' must be earlier than or equal to 'until'.")
+
+
+def credit_history(
+    *,
+    profile: str | None = None,
+    limit: int = 50,
+    since: str | None = None,
+    until: str | None = None,
+) -> dict[str, Any]:
+    """读取本地消费账本记录（不启动浏览器）。"""
+    return read_spend_history(profile=profile, limit=limit, since=since, until=until)
+
+
 async def get_credits(
     *,
     profile: str | None = None,
     all_profiles: bool = False,
     refresh: bool = False,
+    history_limit: int = 0,
+    history_only: bool = False,
+    since: str | None = None,
+    until: str | None = None,
 ) -> dict[str, Any]:
+    effective_limit = history_limit or (50 if (history_only or since or until) else 0)
+    if history_only:
+        target = None if all_profiles else resolve_profile(profile)
+        return read_spend_history(
+            profile=target, limit=effective_limit, since=since, until=until
+        )
     if all_profiles:
-        return await inspect_all_credit_profiles(refresh=refresh)
+        result = await inspect_all_credit_profiles(refresh=refresh)
+        if effective_limit > 0:
+            result["spend_history"] = read_spend_history(
+                profile=None, limit=effective_limit, since=since, until=until
+            )
+        return result
     resolved = resolve_profile(profile)
     async with profile_lock(resolved):
         result = await inspect_credit_profile(resolved, refresh=refresh)
+    if effective_limit > 0:
+        result["spend_history"] = read_spend_history(
+            profile=resolved, limit=effective_limit, since=since, until=until
+        )
     if (music_credits := await music_service.music_credits_optional(profile=resolved)) is not None:
         result["music_credits"] = music_credits
     return result
@@ -405,8 +449,19 @@ async def _run_upscale(
             settings=settings,
         ) as client,
     ):
+        credits_before = await read_credit_balance(client)
         target = await upscale(client, resolved_project, out_path)
+        credits_after = await read_credit_balance(client)
 
+    spend = record_spend(
+        profile=resolved,
+        operation=f"upscale_{kind}",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        model=scale_label,
+        project_id=resolved_project,
+        media_id=media_id,
+    )
     target_path = Path(str(target))
     return {
         "status": "ok",
@@ -415,6 +470,7 @@ async def _run_upscale(
         "scale": scale_label,
         "path": str(target),
         "size_bytes": target_path.stat().st_size if target_path.exists() else 0,
+        **spend,
     }
 
 
@@ -482,10 +538,14 @@ async def image_svg(  # noqa: PLR0913
                 save_layers=save_layers,
             )
         assert prompt is not None
-        if resolved_project is None:
-            created = await client.create_project(title=slugify_project_name(prompt))
-            resolved_project = created.project_id
-        return await client.generate_svg(
+        credits_before = await read_credit_balance(client)
+        resolved_project = await resolve_or_create_project(
+            client,
+            project_id=resolved_project,
+            project_name=None,
+            fallback_title=slugify_project_name(prompt),
+        )
+        res = await client.generate_svg(
             project_id=resolved_project,
             prompt=prompt,
             aspect=resolved_aspect,
@@ -495,6 +555,17 @@ async def image_svg(  # noqa: PLR0913
             out_dir=target_dir,
             save_layers=save_layers,
         )
+        credits_after = await read_credit_balance(client)
+    spend = record_spend(
+        profile=resolved,
+        operation="image_svg",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        project_id=resolved_project,
+        media_id=res.get("media_id"),
+        prompt=prompt,
+    )
+    return {**res, **spend}
 
 
 async def image_layers(
@@ -516,17 +587,30 @@ async def image_layers(
         profile_lock(resolved),
         FlowApiClient(profile_dir=profile_dir, out_dir=settings.output_dir) as client,
     ):
-        if resolved_project is None:
-            created = await client.create_project(
-                title=slugify_project_name(f"layers {Path(source).stem}")
-            )
-            resolved_project = created.project_id
-        return await client.decompose_image_layers(
+        credits_before = await read_credit_balance(client)
+        resolved_project = await resolve_or_create_project(
+            client,
+            project_id=resolved_project,
+            project_name=None,
+            fallback_title=slugify_project_name(f"layers {Path(source).stem}"),
+        )
+        res = await client.decompose_image_layers(
             project_id=resolved_project,
             source=source,
             prompt=prompt,
             out_dir=target_dir,
         )
+        credits_after = await read_credit_balance(client)
+    spend = record_spend(
+        profile=resolved,
+        operation="image_layers",
+        credits_before=credits_before,
+        credits_after=credits_after,
+        project_id=resolved_project,
+        media_id=res.get("source_media_id"),
+        prompt=prompt,
+    )
+    return {**res, **spend}
 
 
 # ------------------------------------------------------------------
@@ -614,11 +698,15 @@ async def upscale_video(
     out_file: Path | str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
+    resolved = resolve_profile(profile)
+    effective_cap = resolve_max_credits(
+        max_credits, get_settings().max_credits_for(resolved)
+    )
     scale_label = scale.strip().lower()
     resolved_file = Path(out_file).expanduser() if out_file is not None else None
     return await _run_upscale(
         kind="video",
-        profile=profile,
+        profile=resolved,
         media_id=media_id,
         project=project,
         out_dir=out_dir,
@@ -629,7 +717,7 @@ async def upscale_video(
             media_id=media_id,
             project_id=project_id,
             scale=scale_label,
-            max_credits=max_credits,
+            max_credits=effective_cap,
             out_path=out_path,
         ),
     )

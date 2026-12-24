@@ -294,7 +294,7 @@ def resolve_mentions(
             raise ConfigurationError(
                 detail=f"@{matched_entry.name} has no reference images.",
                 remediation_hint=(
-                    "Create the character with a portrait via character_create first."
+                    "Create the character with a portrait via character(action='create') first."
                 ),
             )
 
