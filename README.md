@@ -52,7 +52,7 @@ uv run nagare login --music   # 可选：接入 Flow Music（Lyria）
 ## 更新与重启
 
 1. **拉取更新与同步依赖**：`git pull` 后若依赖有变动，先停止所有运行中的 Nagare 服务或 MCP 会话再执行 `uv sync`。在 Windows 上，如果仍有其他会话占着 `.venv\Scripts\nagare.exe`，直接 `uv run` 触发自动同步会因文件占用失败（`os error 32`）；stdio 配置建议保留 `--no-sync` 与 `python -m cli`。
-2. **重启与重连**：Streamable HTTP 常驻服务更新代码后需重启 `nagare serve` 才会生效。若本次更新涉及工具合并、增删或参数变更，更新前已打开的 MCP 会话仍会缓存旧工具定义，需要重连 MCP 或新开会话才会刷新。
+2. **重启与重连**：Streamable HTTP 常驻服务更新代码后需重启 `nagare serve` 才会生效。若本次更新涉及工具合并、增删或参数变更，更新前已打开的 MCP 会话仍会缓存旧工具定义，需要重连 MCP 刷新。
 
 ## 详细文档
 
@@ -67,7 +67,7 @@ uv run nagare login --music   # 可选：接入 Flow Music（Lyria）
 - `music/`：Flow Music（Lyria）纯异步 REST/SSE 协议与生成编排
 - `services/`：业务编排、内存任务调度、项目缓存与参考图上传缓存
 - `cli/`：登录、服务与 MCP 启动入口（`login` / `serve` / `mcp run`）
-- `mcp_server/`：MCP 服务、`tools/` 工具模块与集中静态文案（`_texts.py`）
+- `mcp_server/`：MCP 服务与 `tools/` 工具模块
 
 ## 致谢
 

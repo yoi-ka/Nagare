@@ -24,6 +24,7 @@ SCHEMA_VERSION = 1
 
 GENERATE_IMAGE = "generate.image"
 GENERATE_VIDEO = "generate.video"
+GENERATE_MUSIC = "generate.music"
 SUBMIT_NO_WAIT = "submit.no_wait"
 UPLOAD = "upload"
 
@@ -36,6 +37,10 @@ _IMAGE_NOTE = (
 _VIDEO_NOTE = (
     "Supports text-to-video, image-to-video from a local initial frame, "
     "reference-to-video, single-clip edit, and single-segment extend."
+)
+_MUSIC_NOTE = (
+    "Supports Lyria generation (co-producer and direct), cover/extend/replace/trim edits, "
+    "stem splitting, reusable ingredients, and short videos via flowmusic.app."
 )
 _CREDIT_CAP_NOTE = "Billed video operations support max_credits pre-submit quote caps."
 _UPLOAD_NOTE = (
@@ -56,7 +61,7 @@ _FIXED: dict[str, Entry] = {
     ),
     "download": (
         "partial",
-        "Generation tools download on completion; media(action='download') recovers failed clips.",
+        "Generation tools download on completion; media(action='download') recovers failed Flow clips and music_clips(action='download') downloads Flow Music clips.",
     ),
     "abort.local": (
         "partial",
@@ -70,7 +75,7 @@ _FIXED: dict[str, Entry] = {
     "reconcile": ("no", "No per-id reconcile tool."),
     "credits.balance": (
         "partial",
-        "get_credits reads Flow video-credit balance.",
+        "get_credits reads Flow credit balance and Flow Music music_credits (plus local spend ledger).",
     ),
 }
 
@@ -232,15 +237,17 @@ def build_capabilities(*, no_spend: bool = False) -> dict[str, Any]:
     entries: dict[str, Entry] = {
         GENERATE_IMAGE: ("partial", _IMAGE_NOTE),
         GENERATE_VIDEO: ("partial", f"{_VIDEO_NOTE} {_CREDIT_CAP_NOTE}"),
+        GENERATE_MUSIC: ("partial", _MUSIC_NOTE),
         **_FIXED,
     }
     entries[UPLOAD] = ("partial", _UPLOAD_NOTE)
     if no_spend:
-        for key in (GENERATE_IMAGE, GENERATE_VIDEO, SUBMIT_NO_WAIT):
+        for key in (GENERATE_IMAGE, GENERATE_VIDEO, GENERATE_MUSIC, SUBMIT_NO_WAIT):
             entries[key] = ("no", _NO_SPEND)
     order = (
         GENERATE_IMAGE,
         GENERATE_VIDEO,
+        GENERATE_MUSIC,
         SUBMIT_NO_WAIT,
         "status",
         "wait",

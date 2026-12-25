@@ -294,6 +294,35 @@ def resolve_image_references(
     return {"refs": refs, "ref_paths": ref_paths}, None
 
 
+def resolve_audio_references(
+    references: str | list[str],
+) -> tuple[list[str] | None, dict[str, Any] | None]:
+    items = [references] if isinstance(references, str) else list(references)
+    if len(items) > 10:
+        return None, bad_param(
+            "Too Many Reference Audios",
+            "At most 10 reference audio items are supported.",
+        )
+    resolved_items: list[str] = []
+    for raw in items:
+        clean = raw.strip()
+        if not clean:
+            return None, bad_param(
+                "Invalid Reference Audio", "reference_audio items must not be empty."
+            )
+        if is_media_uuid(clean):
+            resolved_items.append(clean)
+            continue
+        candidate = Path(clean).expanduser().resolve()
+        if not candidate.is_file():
+            return None, bad_param(
+                "Invalid Reference Audio",
+                f"Reference audio path '{raw}' does not exist or is not a file.",
+            )
+        resolved_items.append(str(candidate))
+    return resolved_items, None
+
+
 __all__ = [
     "DEFAULT_PROFILE",
     "EntityNamesParam",
@@ -318,6 +347,7 @@ __all__ = [
     "rate_limited_envelope",
     "rate_limiter",
     "resolve_and_validate_profile",
+    "resolve_audio_references",
     "resolve_image_path",
     "resolve_image_references",
     "resolve_out_dir",

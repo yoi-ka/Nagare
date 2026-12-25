@@ -80,6 +80,7 @@ def record_spend(
     project_id: str | None = None,
     media_id: str | None = None,
     prompt: str | None = None,
+    credit_pool: str | None = None,
 ) -> dict[str, int | None]:
     """计算本次花费并追加写入当月本地 JSONL 消费账本，返回花费与余额字段。"""
     if (
@@ -108,6 +109,8 @@ def record_spend(
         entry["project_id"] = project_id
     if media_id is not None:
         entry["media_id"] = media_id
+    if credit_pool is not None:
+        entry["credit_pool"] = credit_pool
     if prompt is not None:
         if settings.history_prompts == "redacted":
             entry["prompt"] = "[redacted]"
@@ -141,7 +144,7 @@ def read_spend_history(
     local_tz = datetime.now().astimezone().tzinfo
     base_dir = credits_dir()
     matched: list[dict[str, Any]] = []
-    by_day: dict[str, dict[str, int]] = {}
+    by_day: dict[str, dict[str, Any]] = {}
 
     if base_dir.exists():
         for path in sorted(base_dir.glob("*.jsonl")):
@@ -191,15 +194,33 @@ def read_spend_history(
                 matched.append(item)
                 if ts_dt is not None:
                     day_key = f"{ts_dt:%Y-%m-%d}"
-                    bucket = by_day.setdefault(day_key, {"spent": 0, "count": 0})
+                    bucket = by_day.setdefault(
+                        day_key, {"count": 0, "spent_by_pool": {}}
+                    )
                     bucket["count"] += 1
                     spent_val = item.get("credits_spent")
                     if isinstance(spent_val, int):
-                        bucket["spent"] += spent_val
+                        pool = str(item.get("credit_pool") or "flow")
+                        spent_by_pool: dict[str, int] = bucket["spent_by_pool"]
+                        spent_by_pool[pool] = spent_by_pool.get(pool, 0) + spent_val
 
     by_day_sorted = dict(sorted(by_day.items(), reverse=True))
     matched.reverse()
     recent = matched[: max(0, limit)]
+    total_spent_by_pool: dict[str, int] = {}
+    for entry in recent:
+        spent_val = entry.get("credits_spent")
+        if isinstance(spent_val, int):
+            pool = str(entry.get("credit_pool") or "flow")
+            total_spent_by_pool[pool] = total_spent_by_pool.get(pool, 0) + spent_val
+    range_total_spent_by_pool: dict[str, int] = {}
+    for entry in matched:
+        spent_val = entry.get("credits_spent")
+        if isinstance(spent_val, int):
+            pool = str(entry.get("credit_pool") or "flow")
+            range_total_spent_by_pool[pool] = (
+                range_total_spent_by_pool.get(pool, 0) + spent_val
+            )
     return {
         "status": "ok",
         "ledger_dir": str(base_dir),
@@ -208,16 +229,8 @@ def read_spend_history(
         "until": until,
         "count": len(recent),
         "total_entries": len(matched),
-        "total_spent": sum(
-            e["credits_spent"]
-            for e in recent
-            if isinstance(e.get("credits_spent"), int)
-        ),
-        "range_total_spent": sum(
-            e["credits_spent"]
-            for e in matched
-            if isinstance(e.get("credits_spent"), int)
-        ),
+        "total_spent_by_pool": total_spent_by_pool,
+        "range_total_spent_by_pool": range_total_spent_by_pool,
         "by_day": by_day_sorted,
         "entries": recent,
     }

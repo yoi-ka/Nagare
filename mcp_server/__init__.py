@@ -6,7 +6,8 @@ Entry points:
     - ``nagare serve``    — Streamable HTTP transport
 """
 
-from .server import main_http, main_stdio
+from ._http import main_http
+from .server import main_stdio
 
 __all__ = [
     "main_http",

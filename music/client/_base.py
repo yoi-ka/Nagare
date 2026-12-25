@@ -1,12 +1,8 @@
-"""Async HTTP client for flowmusic.app's ``/__api`` proxy."""
+"""Flow Music HTTP 传输底座：鉴权刷新、退避重试、错误映射与安全下载。"""
 
 import asyncio
-import mimetypes
-import uuid
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 from urllib.parse import urlparse
 
 import httpx
@@ -26,11 +22,8 @@ from core import (
     MediaDownloadError,
     NetworkError,
     RateLimitError,
-    ReferenceNotFoundError,
     is_retryable,
 )
-
-from ._sse import SSEEvent, parse_sse
 
 DEFAULT_MUSIC_MODEL = "Lyria 4"
 
@@ -116,8 +109,8 @@ def _check_download_url(url: str) -> None:
         )
 
 
-class FlowMusicClient:
-    """无浏览器纯异步 HTTP 客户端，调用 www.flowmusic.app/__api。"""
+class MusicHttpBase:
+    """无浏览器纯异步 HTTP 客户端底座，调用 www.flowmusic.app/__api。"""
 
     def __init__(
         self,
@@ -149,7 +142,7 @@ class FlowMusicClient:
         if self._owns_http:
             await self.http.aclose()
 
-    async def __aenter__(self) -> FlowMusicClient:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *exc: object) -> None:
@@ -158,7 +151,7 @@ class FlowMusicClient:
     def _url(self, path: str) -> str:
         return f"{FLOW_MUSIC_SITE_URL}{FLOW_MUSIC_API_PREFIX}/{path.lstrip('/')}"
 
-    async def _send(
+    async def send(
         self, method: str, path: str, *, stream: bool = False, **kw: Any
     ) -> httpx.Response:
         refreshed = False
@@ -216,7 +209,7 @@ class FlowMusicClient:
             attempt += 1
 
     async def request(self, method: str, path: str, **kw: Any) -> Any:
-        resp = await self._send(method, path, **kw)
+        resp = await self.send(method, path, **kw)
         if not resp.content:
             return None
         ctype = resp.headers.get("content-type", "")
@@ -229,203 +222,8 @@ class FlowMusicClient:
     async def post(self, path: str, body: Any = None, **kw: Any) -> Any:
         return await self.request("POST", path, json=body, **kw)
 
-    # 账号与模型目录
-    async def me(self) -> dict[str, Any]:
-        return await self.get("/users/me") or {}
-
-    async def subscription(self) -> dict[str, Any]:
-        return await self.get("/subscription") or {}
-
-    async def credits(self) -> dict[str, Any]:
-        return await self.get("/billing/credits") or {}
-
-    async def models(self) -> list[dict[str, Any]]:
-        return (await self.get("/models") or {}).get("models", [])
-
-    # 会话与生成
-    def client_context(self, model: str = DEFAULT_MUSIC_MODEL) -> dict[str, Any]:
-        return {
-            "song_queue": [],
-            "selected_model": model,
-            "lyrics_id_map": {},
-            "ghostwriter_version": "standard",
-            "onboarding_variant": None,
-            "client_platform": "web",
-            "clarifying_questions": {
-                "supports_question_options": False,
-                "supports_multi_question_options": False,
-                "arm": "questionnaire",
-            },
-        }
-
-    async def send_message(
-        self,
-        parts: list[dict[str, Any]],
-        *,
-        conversation_id: str | None = None,
-        model: str = DEFAULT_MUSIC_MODEL,
-        mode: str = "standard",
-    ) -> str:
-        body: dict[str, Any] = {
-            "parts": parts,
-            "client_context": self.client_context(model),
-            "model_name": f"producer:{mode}",
-            "mode": mode,
-        }
-        if conversation_id:
-            body["conversation_id"] = conversation_id
-        data = await self.post("/conversation", body)
-        return str(data["job_id"])
-
-    async def send_tool_call(
-        self,
-        tool_name: str,
-        args: dict[str, Any],
-        *,
-        conversation_id: str | None = None,
-        model: str = DEFAULT_MUSIC_MODEL,
-    ) -> str:
-        body = {
-            "conversation_id": conversation_id,
-            "part": {
-                "tool_name": tool_name,
-                "args": args,
-                "tool_call_id": str(uuid.uuid4()),
-                "part_kind": "tool-call",
-            },
-            "client_context": {
-                "ghostwriter_version": "standard",
-                "selected_model": model,
-            },
-        }
-        data = await self.post("/producer/tool-call", body)
-        return str(data["job_id"])
-
-    @asynccontextmanager
-    async def _open_stream(
-        self, job_id: str, last_id: str
-    ) -> AsyncIterator[httpx.Response]:
-        resp = await self._send(
-            "GET",
-            f"/messages/{job_id}/stream",
-            params={"last_id": last_id, "tool_progress": "true"},
-            headers={"Accept": "text/event-stream"},
-            timeout=httpx.Timeout(self.timeout, read=120.0),
-            stream=True,
-        )
-        try:
-            yield resp
-        finally:
-            await resp.aclose()
-
-    async def stream_job(
-        self, job_id: str, *, max_reconnects: int = 5
-    ) -> AsyncIterator[SSEEvent]:
-        """读取任务 SSE 流，断线时自动携带 last_id 续传。"""
-        last_id = "0"
-        reconnects = 0
-        while True:
-            try:
-                async with self._open_stream(job_id, last_id) as resp:
-                    async for ev in parse_sse(resp.aiter_lines()):
-                        if ev.id:
-                            last_id = ev.id
-                        yield ev
-                        if ev.event == "final":
-                            return
-                return
-            except (httpx.HTTPError, NetworkError) as exc:
-                reconnects += 1
-                if reconnects > max_reconnects:
-                    raise NetworkError(
-                        f"Lost Flow Music generation stream: {exc}",
-                        route=f"flowmusic:messages/{job_id}/stream",
-                    ) from exc
-                await asyncio.sleep(min(2 * reconnects, 10))
-
-    # 歌曲与分轨
-    async def song_status(self, operation_id: str) -> dict[str, Any]:
-        return await self.get(f"/audio-create-song-status/{operation_id}") or {}
-
-    async def get_clips(self, clip_ids: list[str]) -> dict[str, dict[str, Any]]:
-        if not clip_ids:
-            return {}
-        data = await self.post("/clips", {"clip_ids": list(clip_ids)}) or {}
-        return data.get("clips", {})
-
-    async def get_clip(self, clip_id: str) -> dict[str, Any]:
-        clip = (await self.get_clips([clip_id])).get(clip_id)
-        if not clip or clip.get("deleted_at") or not clip.get("created_at"):
-            raise ReferenceNotFoundError(
-                f"Flow Music clip {clip_id} not found.",
-                route="flowmusic:clips",
-            )
-        return clip
-
-    async def my_clips(
-        self, limit: int = 20, offset: int = 0
-    ) -> list[dict[str, Any]]:
-        data = await self.get("/clips/auth-user", limit=limit, offset=offset) or {}
-        return data.get("clips", [])
-
-    async def delete_clips(self, clip_ids: list[str]) -> Any:
-        return await self.post("/clips/delete", {"clip_ids": list(clip_ids)})
-
-    async def update_clip(self, clip_id: str, **fields: Any) -> Any:
-        return await self.request("PATCH", f"/clips/{clip_id}", json=fields)
-
-    async def stems(self, clip_id: str) -> dict[str, str]:
-        resp = await self._send(
-            "GET",
-            f"/stems/clip/{clip_id}",
-            timeout=httpx.Timeout(600.0, connect=20.0),
-        )
-        return (resp.json() or {}).get("stems", {})
-
-    # 参考音频上传
-    async def upload_audio(self, path: Path) -> dict[str, Any]:
-        mime = mimetypes.guess_type(path.name)[0] or "audio/mpeg"
-        content = path.read_bytes()
-        resp = await self._send(
-            "POST",
-            "/producer/upload-audio",
-            files={"file": (path.name, content, mime)},
-            data={"file_type": mime, "filename": path.name},
-            timeout=httpx.Timeout(300.0, connect=20.0),
-        )
-        return resp.json()
-
-    async def upload_check_status(
-        self, clip_id: str, operation_id: str
-    ) -> dict[str, Any]:
-        return (
-            await self.get(
-                f"/producer/upload-audio/{clip_id}/upload-check-status",
-                operation_id=operation_id,
-            )
-            or {}
-        )
-
-    async def confirm_upload(self, clip_id: str, operation_id: str) -> dict[str, Any]:
-        return (
-            await self.post(
-                f"/producer/upload-audio/{clip_id}/confirm",
-                {"operation_id": operation_id},
-            )
-            or {}
-        )
-
-    async def remove_vocals(self, clip_id: str, operation_id: str) -> dict[str, Any]:
-        return (
-            await self.post(
-                f"/producer/upload-audio/{clip_id}/remove-vocals",
-                {"operation_id": operation_id},
-            )
-            or {}
-        )
-
     async def download_url_to(self, url: str, dest: Path) -> Path:
-        """从白名单域名流式下载音频或封面，瞬时网络/5xx 错误自动退避重试并原子落盘。"""
+        """从白名单域名流式下载音频、封面或视频，瞬时网络/5xx 错误自动退避重试并原子落盘。"""
         _check_download_url(url)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(f"{dest.suffix}.part")
