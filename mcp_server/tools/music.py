@@ -7,6 +7,7 @@ from pydantic import Field
 
 from services import music_service
 
+from .._texts import TOOL_DESCRIPTIONS
 from ..server import server
 from ._common import (
     DEFAULT_PROFILE,
@@ -26,11 +27,7 @@ AudioFormat = Literal["wav", "m4a", "both"]
 
 @server.tool(
     name="generate_music",
-    description=(
-        "Generate music via Google Flow Music (Lyria 4 default). "
-        "Supports lyrics, instrumental mode, local reference_audio upload, direct=True (bypass AI co-producer), "
-        "and conversation_id to continue iterating on a song."
-    ),
+    description=TOOL_DESCRIPTIONS["generate_music"],
 )
 @guarded
 async def generate_music(
@@ -99,10 +96,7 @@ async def generate_music(
 
 @server.tool(
     name="edit_music",
-    description=(
-        "Edit an existing Flow Music clip with Lyria 4: action='cover' | 'extend' | 'replace'. "
-        "Creates a new clip and keeps the original."
-    ),
+    description=TOOL_DESCRIPTIONS["edit_music"],
 )
 @guarded
 async def edit_music(
@@ -163,9 +157,7 @@ async def edit_music(
 
 @server.tool(
     name="music_stems",
-    description=(
-        "Split a Flow Music clip into stems (vocals, drums, bass, other) and save them locally."
-    ),
+    description=TOOL_DESCRIPTIONS["music_stems"],
 )
 @guarded
 async def music_stems(
@@ -195,10 +187,7 @@ async def music_stems(
 
 @server.tool(
     name="music_clips",
-    description=(
-        "Manage Flow Music clips: action='list' | 'get' | 'download' | 'rename' | 'delete'. "
-        "'rename' requires clip_id and title; 'delete' requires clip_id and confirm=True."
-    ),
+    description=TOOL_DESCRIPTIONS["music_clips"],
 )
 @guarded
 async def music_clips(

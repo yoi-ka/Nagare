@@ -21,45 +21,31 @@ from core import (
     outcome_members,
 )
 from flow.schemas import is_media_uuid
-from services import FLOW_ID_RE as _FLOW_ID_RE
 from services import TokenBucket, generation_rate_limiter
+
+from .._texts import PARAM_DESCRIPTIONS
 
 log = get_logger()
 
 DEFAULT_PROFILE = "default"
 
-_OUT_DIR_DESCRIPTION = (
-    "Optional output directory path within the configured output directory."
-)
-OutDirParam = Annotated[str | None, Field(description=_OUT_DIR_DESCRIPTION)]
-
-_OUT_FILE_DESCRIPTION = (
-    "Optional output file path within the configured output directory."
-)
-OutFileParam = Annotated[str | None, Field(description=_OUT_FILE_DESCRIPTION)]
-
-_WAIT_DESCRIPTION = (
-    "true (default): block until done. false: enqueue in background and return "
-    "{status: 'pending', task_id}; polled/cancelled via MCP JSON-RPC protocol "
-    "methods tasks/get and tasks/cancel (io.modelcontextprotocol/tasks extension, "
-    "not MCP tools) — keep true unless your client supports them."
-)
-WaitParam = Annotated[bool, Field(description=_WAIT_DESCRIPTION)]
-
-_ENTITIES_DESCRIPTION = (
-    "Character entity IDs to attach; pair each with its display name at the same index "
-    "in reference_entity_names."
-)
+OutDirParam = Annotated[str | None, Field(description=PARAM_DESCRIPTIONS["out_dir"])]
+OutFileParam = Annotated[
+    str | None, Field(description=PARAM_DESCRIPTIONS["out_file"])
+]
+ProjectParam = Annotated[str | None, Field(description=PARAM_DESCRIPTIONS["project"])]
+ExistingProjectParam = Annotated[
+    str | None, Field(description=PARAM_DESCRIPTIONS["existing_project"])
+]
+WaitParam = Annotated[bool, Field(description=PARAM_DESCRIPTIONS["wait"])]
 ImageEntitiesParam = Annotated[
-    list[str] | None, Field(description=_ENTITIES_DESCRIPTION)
+    list[str] | None, Field(description=PARAM_DESCRIPTIONS["image_entities"])
 ]
 VideoEntitiesParam = Annotated[
-    list[str] | None,
-    Field(description=_ENTITIES_DESCRIPTION + " Requires mode='r2v'."),
+    list[str] | None, Field(description=PARAM_DESCRIPTIONS["video_entities"])
 ]
 EntityNamesParam = Annotated[
-    list[str] | None,
-    Field(description="Display names matching reference_entities by index."),
+    list[str] | None, Field(description=PARAM_DESCRIPTIONS["entity_names"])
 ]
 
 rate_limiter = generation_rate_limiter
@@ -273,11 +259,8 @@ def resolve_out_file(out_file: str | None) -> str | None | dict[str, Any]:
 
 
 def validate_project(project: str | None) -> dict[str, Any] | None:
-    if project is not None and not _FLOW_ID_RE.fullmatch(project):
-        return bad_param(
-            "Invalid Project Id",
-            f"Project id '{project}' is not a valid Flow project id.",
-        )
+    if project is not None and not project.strip():
+        return bad_param("Invalid Project", "project must not be blank.")
     return None
 
 
@@ -314,9 +297,11 @@ def resolve_image_references(
 __all__ = [
     "DEFAULT_PROFILE",
     "EntityNamesParam",
+    "ExistingProjectParam",
     "ImageEntitiesParam",
     "OutDirParam",
     "OutFileParam",
+    "ProjectParam",
     "TokenBucket",
     "VideoEntitiesParam",
     "WaitParam",

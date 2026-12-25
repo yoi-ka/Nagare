@@ -16,7 +16,12 @@ from core import (
     video_output_dir,
 )
 from flow.client import FlowApiClient
-from flow.http import resolve_max_credits, validate_edit_inputs, validate_extend_inputs
+from flow.http import (
+    plan_visibility,
+    resolve_max_credits,
+    validate_edit_inputs,
+    validate_extend_inputs,
+)
 from flow.schemas import (
     EditVideoRequest,
     ExtendStarted,
@@ -32,12 +37,8 @@ from flow.schemas import (
 )
 
 from .credits import read_credit_balance, record_spend
-from .generation import (
-    client_visibility,
-    resolve_or_create_project,
-    slugify_project_name,
-)
 from .mentions import resolve_and_apply
+from .projects import resolve_project
 from .reference_uploads import generate_reusing_uploads
 from .tasks import TaskRecord
 
@@ -96,8 +97,7 @@ async def execute_image_generation(
     *,
     profile_name: str,
     req: GenerateImageRequest,
-    project_id: str | None,
-    project_name: str | None,
+    project: str | None,
     output_file: Path | None,
 ) -> dict[str, Any]:
     """执行生图与批量下载，返回统一任务结果字典。"""
@@ -107,17 +107,19 @@ async def execute_image_generation(
 
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=client_visibility(settings),
+        visibility=plan_visibility(settings.browser_visibility),
         out_dir=out_dir,
         settings=settings,
     ) as client:
         credits_before = await read_credit_balance(client)
-        project_flow_id = await resolve_or_create_project(
+        resolved_project = await resolve_project(
             client,
-            project_id=project_id,
-            project_name=project_name,
-            fallback_title="nagare images",
+            profile=profile_name,
+            project=project,
+            allow_create=True,
+            allow_recent=True,
         )
+        project_flow_id = resolved_project.project_id
         task.project_id = project_flow_id
 
         req = await resolve_and_apply(
@@ -179,7 +181,7 @@ async def execute_image_generation(
         prompt=req.prompt,
     )
     return {
-        "project_id": project_flow_id,
+        **resolved_project.result_fields(),
         "media_id": first.media_name if first else None,
         "workflow_id": first.workflow_id if first else None,
         "seed": first.seed if first else None,
@@ -196,8 +198,7 @@ async def execute_video_generation(
     *,
     profile_name: str,
     req: GenerateVideoRequest,
-    project_id: str | None,
-    project_name: str | None,
+    project: str | None,
     output_file: Path | None,
 ) -> dict[str, Any]:
     """执行生视频与下载，返回统一任务结果字典。"""
@@ -220,22 +221,25 @@ async def execute_video_generation(
 
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=client_visibility(settings),
+        visibility=plan_visibility(settings.browser_visibility),
         out_dir=out_dir,
         settings=settings,
     ) as client:
         credits_before = await read_credit_balance(client)
-        project_id = await resolve_or_create_project(
+        resolved_project = await resolve_project(
             client,
-            project_id=project_id,
-            project_name=project_name,
-            fallback_title=slugify_project_name(req.prompt),
+            profile=profile_name,
+            project=project,
+            allow_create=True,
+            allow_recent=True,
         )
-        task.project_id = project_id
-        req = await resolve_and_apply(client, req, path="video", project_id=project_id)
+        task.project_id = resolved_project.project_id
+        req = await resolve_and_apply(
+            client, req, path="video", project_id=resolved_project.project_id
+        )
         result = await client.generate_video(
             req=req,
-            project_id=project_id,
+            project_id=resolved_project.project_id,
             out_dir=out_dir,
             download=True,
             on_started=on_started,
@@ -245,6 +249,7 @@ async def execute_video_generation(
         _assert_video_succeeded(result, result.status.media_id)
         credits_after = await read_credit_balance(client)
 
+    final_project_id = result.project_id or resolved_project.project_id
     spend = record_spend(
         profile=profile_name,
         operation=f"video_{req.mode.value}",
@@ -252,7 +257,7 @@ async def execute_video_generation(
         credits_after=credits_after,
         quoted_credits=result.quoted_credits,
         model=str(req.model) if req.model else None,
-        project_id=result.project_id or project_id,
+        project_id=final_project_id,
         media_id=result.status.media_id,
         prompt=req.prompt,
     )
@@ -262,7 +267,7 @@ async def execute_video_generation(
         else ([str(result.local_path)] if result.local_path else [])
     )
     return {
-        "project_id": result.project_id or project_id,
+        **resolved_project.result_fields(project_id=final_project_id),
         "media_id": result.status.media_id,
         "workflow_id": result.workflow_id,
         "files": files,
@@ -277,8 +282,7 @@ async def execute_video_extend(
     *,
     profile_name: str,
     req: MigratedExtendRequest,
-    project_id: str | None,
-    project_name: str | None,
+    project: str | None,
     output_file: Path | None,
 ) -> dict[str, Any]:
     """执行视频续写，返回统一任务结果字典。"""
@@ -307,25 +311,27 @@ async def execute_video_extend(
     def on_started(started: ExtendStarted, _page_aspect: str | None) -> None:
         task.media_id = started.media_id
 
+    is_remote = req.source_media_id is not None
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=client_visibility(settings),
+        visibility=plan_visibility(settings.browser_visibility),
         out_dir=out_dir,
         settings=settings,
     ) as client:
         credits_before = await read_credit_balance(client)
-        resolved_project = await resolve_or_create_project(
+        resolved_project = await resolve_project(
             client,
-            project_id=project_id,
-            project_name=project_name,
-            fallback_title=slugify_project_name(req.prompt),
+            profile=profile_name,
+            project=project,
+            allow_create=not is_remote,
+            allow_recent=not is_remote,
         )
-        task.project_id = resolved_project
+        task.project_id = resolved_project.project_id
 
         outcome, target = await client.extend_video_migrated(
             media_id=req.source_media_id,
             source_video=req.source_video,
-            project_id=resolved_project,
+            project_id=resolved_project.project_id,
             prompt=req.prompt,
             aspect=req.aspect,
             duration=req.duration,
@@ -355,12 +361,12 @@ async def execute_video_extend(
         credits_after=credits_after,
         quoted_credits=outcome.quoted_credits,
         model=outcome.model_key,
-        project_id=resolved_project,
+        project_id=resolved_project.project_id,
         media_id=outcome.record.media_id,
         prompt=req.prompt,
     )
     return {
-        "project_id": resolved_project,
+        **resolved_project.result_fields(),
         "media_id": outcome.record.media_id,
         "workflow_id": outcome.record.workflow_id,
         "files": [str(target)],
@@ -375,8 +381,7 @@ async def execute_video_edit(
     *,
     profile_name: str,
     req: EditVideoRequest,
-    project_id: str | None,
-    project_name: str | None,
+    project: str | None,
     output_file: Path | None,
 ) -> dict[str, Any]:
     """执行视频编辑，返回统一任务结果字典。"""
@@ -399,23 +404,25 @@ async def execute_video_edit(
     def on_started(started: VideoStarted) -> None:
         task.media_id = started.media_id
 
+    is_remote = req.source_media_id is not None
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=client_visibility(settings),
+        visibility=plan_visibility(settings.browser_visibility),
         out_dir=out_dir,
         settings=settings,
     ) as client:
         credits_before = await read_credit_balance(client)
-        resolved_project = await resolve_or_create_project(
+        resolved_project = await resolve_project(
             client,
-            project_id=project_id,
-            project_name=project_name,
-            fallback_title=slugify_project_name(req.prompt),
+            profile=profile_name,
+            project=project,
+            allow_create=not is_remote,
+            allow_recent=not is_remote,
         )
-        task.project_id = resolved_project
+        task.project_id = resolved_project.project_id
         result = await client.edit_video(
             req=req,
-            project_id=resolved_project,
+            project_id=resolved_project.project_id,
             out_dir=out_dir,
             download=True,
             on_started=on_started,
@@ -425,6 +432,7 @@ async def execute_video_edit(
         _assert_video_succeeded(result, result.status.media_id)
         credits_after = await read_credit_balance(client)
 
+    final_project_id = result.project_id or resolved_project.project_id
     spend = record_spend(
         profile=profile_name,
         operation="edit_video",
@@ -432,12 +440,12 @@ async def execute_video_edit(
         credits_after=credits_after,
         quoted_credits=result.quoted_credits,
         model=str(req.model) if req.model else None,
-        project_id=result.project_id or resolved_project,
+        project_id=final_project_id,
         media_id=result.status.media_id,
         prompt=req.prompt,
     )
     return {
-        "project_id": result.project_id or resolved_project,
+        **resolved_project.result_fields(project_id=final_project_id),
         "media_id": result.status.media_id,
         "workflow_id": result.workflow_id,
         "files": [str(result.local_path)] if result.local_path else [],

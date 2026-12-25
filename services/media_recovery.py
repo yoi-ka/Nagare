@@ -7,6 +7,8 @@ from auth import profile_dir as resolve_profile_dir
 from auth import resolve_profile
 from core import ConfigurationError, get_logger, get_settings, video_output_dir
 
+from .projects import effective_project_ref, resolve_project
+
 log = get_logger(__name__)
 
 _ROUTE = "data.download"
@@ -22,28 +24,26 @@ class DownloadedMedia:
     project_id: str
     path: Path
     bytes: int
+    project_name: str | None = None
 
 
 async def download_media(
     *,
     media_id: str,
-    project_id: str | None = None,
+    project: str | None = None,
     profile: str | None = None,
     out_dir: Path | None = None,
 ) -> DownloadedMedia:
-    """按 media_id 与 project_id 从 Flow 恢复下载视频到本地。"""
+    """按 media_id 与 project（名称或 UUID）从 Flow 恢复下载视频到本地。"""
     from flow.client import FlowApiClient  # noqa: PLC0415
     from flow.http import recover_clip  # noqa: PLC0415
 
     settings = get_settings()
     profile_name = profile if profile else resolve_profile(None)
-    resolved_project = (project_id.strip() if project_id else None) or settings.project_for(
-        profile_name
-    )
-    if not resolved_project:
+    if not effective_project_ref(project, profile_name):
         raise ConfigurationError(
-            detail="project_id is required to recover a video.",
-            remediation_hint="Pass project_id explicitly or set NAGARE_PROJECT.",
+            detail="project is required to recover a video.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
             route=_ROUTE,
         )
 
@@ -57,9 +57,16 @@ async def download_media(
         )
 
     async with FlowApiClient(profile_dir=profile_dir) as client:
+        resolved_project = await resolve_project(
+            client,
+            profile=profile_name,
+            project=project,
+            allow_create=False,
+            allow_recent=False,
+        )
         clip = await recover_clip(
             client.page,
-            project_id=resolved_project,
+            project_id=resolved_project.project_id,
             media_id=media_id,
             out_dir=target_dir,
         )
@@ -75,7 +82,8 @@ async def download_media(
         media_id=media_id,
         workflow_id=clip.workflow_id,
         profile_name=profile_name,
-        project_id=resolved_project,
+        project_id=resolved_project.project_id,
+        project_name=resolved_project.title,
         path=clip.path,
         bytes=clip.bytes,
     )

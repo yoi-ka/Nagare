@@ -4,8 +4,10 @@ from typing import Any, Literal
 
 from services import flow_service
 
+from .._texts import TOOL_DESCRIPTIONS
 from ..server import server
 from ._common import (
+    ExistingProjectParam,
     OutDirParam,
     bad_param,
     confirmation_required,
@@ -19,16 +21,13 @@ from ._common import (
 
 @server.tool(
     name="media",
-    description=(
-        "Manage Flow media items: action='download' | 'trash' | 'restore'. "
-        "'trash' hides an item (recoverable via 'restore') and requires confirm=True."
-    ),
+    description=TOOL_DESCRIPTIONS["media"],
 )
 @guarded
 async def media(
     action: Literal["download", "trash", "restore"],
     media_id: str,
-    project_id: str | None = None,
+    project: ExistingProjectParam = None,
     out_dir: OutDirParam = None,
     confirm: bool = False,
     profile: str | None = None,
@@ -36,7 +35,7 @@ async def media(
     """统一管理 Flow 媒体（补下载、移入回收站、从回收站恢复）。"""
     if not media_id or not media_id.strip():
         return bad_param("Invalid Media ID", "media_id must not be empty or blank.")
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
 
     if action == "download":
@@ -44,7 +43,7 @@ async def media(
             "mcp.tool.media",
             action="download",
             media_id=media_id,
-            project_id=project_id,
+            project=project,
             profile=profile,
         )
         if isinstance(safe_out_dir := resolve_out_dir(out_dir or None), dict):
@@ -56,7 +55,7 @@ async def media(
             return resolved
         return await flow_service.download_media(
             media_id=media_id,
-            project_id=project_id,
+            project=project,
             out_dir=safe_out_dir,
             profile=resolved,
         )
@@ -83,13 +82,13 @@ async def media(
         "mcp.tool.media",
         action=action,
         media_id=media_id,
-        project_id=project_id,
+        project=project,
         profile=resolved,
     )
     if action == "trash":
         return await flow_service.trash_media(
-            media_id=media_id, project_id=project_id, profile=resolved
+            media_id=media_id, project=project, profile=resolved
         )
     return await flow_service.restore_media(
-        media_id=media_id, project_id=project_id, profile=resolved
+        media_id=media_id, project=project, profile=resolved
     )

@@ -1,7 +1,7 @@
 """Nagare 业务服务层与功能总入口。"""
 
 from . import flow_service, music_service
-from .generation import FLOW_ID_RE, default_project, resolve_extend_project
+from .projects import effective_project_ref
 from .tasks import (
     TaskRecord,
     TokenBucket,
@@ -12,15 +12,13 @@ from .tasks import (
 )
 
 __all__ = [
-    "FLOW_ID_RE",
     "TaskRecord",
     "TokenBucket",
-    "default_project",
+    "effective_project_ref",
     "enforce_generation_rate_limit",
     "flow_service",
     "generation_rate_limiter",
     "music_service",
     "profile_lock",
-    "resolve_extend_project",
     "task_manager",
 ]

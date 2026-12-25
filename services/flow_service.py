@@ -36,6 +36,7 @@ from flow.schemas import (
     VideoMode,
     VideoModel,
     VideoTier,
+    is_media_uuid,
     resolve_image_model,
     resolve_video_model,
 )
@@ -49,7 +50,6 @@ from .credits import (
     read_spend_history,
     record_spend,
 )
-from .generation import resolve_or_create_project, slugify_project_name
 from .media_recovery import download_media as recover_media_service
 from .media_trash import restore_media_service, trash_media_service
 from .mentions import parse_mentions
@@ -57,6 +57,14 @@ from .metadata import (
     build_catalog,
     build_catalog_from_live,
     current_capabilities,
+)
+from .projects import (
+    cache_list_result,
+    cache_project_created,
+    cache_project_deleted,
+    cache_project_renamed,
+    effective_project_ref,
+    resolve_project,
 )
 from .runner import (
     execute_image_generation,
@@ -267,7 +275,8 @@ async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
             "music": music,
         }
 
-    status = await auth.verify_flow_profile(profile_dir, source="service")
+    async with profile_lock(resolved):
+        status = await auth.verify_flow_profile(profile_dir, source="service")
     if status.authenticated:
         return {
             "status": "authenticated",
@@ -298,7 +307,7 @@ async def auth_status(*, profile: str | None = None) -> dict[str, Any]:
 async def manage_project(
     *,
     action: str,
-    project_id: str | None = None,
+    project: str | None = None,
     title: str | None = None,
     limit: int = 21,
     profile: str | None = None,
@@ -309,6 +318,7 @@ async def manage_project(
     async with profile_lock(resolved), FlowApiClient(profile_dir=profile_dir) as client:
         if action == "list":
             items = await client.list_projects(limit=limit)
+            cache_list_result(resolved, items, limit=limit)
             return {
                 "status": "ok",
                 "action": "list",
@@ -319,6 +329,7 @@ async def manage_project(
             }
         if action == "create":
             created = await client.create_project(title=title)
+            cache_project_created(resolved, created)
             return {
                 "status": "ok",
                 "action": "create",
@@ -326,21 +337,39 @@ async def manage_project(
                 "title": created.title,
             }
         if action == "rename":
-            assert project_id is not None and title is not None
-            await client.rename_project(project_id, title)
+            assert project is not None and title is not None
+            target = await resolve_project(
+                client,
+                profile=resolved,
+                project=project,
+                allow_create=False,
+                allow_recent=False,
+                use_default=False,
+            )
+            await client.rename_project(target.project_id, title)
+            cache_project_renamed(resolved, target.project_id, title)
             return {
                 "status": "ok",
                 "action": "rename",
-                "project_id": project_id,
+                "project_id": target.project_id,
                 "title": title,
             }
         if action == "delete":
-            assert project_id is not None
-            await client.delete_project(project_id)
+            assert project is not None
+            target = await resolve_project(
+                client,
+                profile=resolved,
+                project=project,
+                allow_create=False,
+                allow_recent=False,
+                use_default=False,
+            )
+            await client.delete_project(target.project_id)
+            cache_project_deleted(resolved, target.project_id)
             return {
                 "status": "ok",
                 "action": "delete",
-                "project_id": project_id,
+                **target.result_fields(),
                 "deleted": True,
             }
     raise ConfigurationError(detail=f"Unsupported project action: {action!r}")
@@ -365,7 +394,6 @@ async def generate_image(  # noqa: PLR0913
     resolution: str | None = None,
     profile: str | None = None,
     project: str | None = None,
-    project_name: str | None = None,
     output_file: Path | str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
@@ -399,8 +427,7 @@ async def generate_image(  # noqa: PLR0913
             execute_image_generation,
             profile_name=resolved,
             req=req,
-            project_id=project,
-            project_name=project_name,
+            project=project,
             output_file=out_path,
         ),
         wait=wait,
@@ -421,11 +448,10 @@ async def _run_upscale(
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
     settings = get_settings()
-    resolved_project = project or settings.project_for(resolved)
-    if not resolved_project:
+    if not effective_project_ref(project, resolved):
         raise ConfigurationError(
-            detail=f"project_id is required to upscale {kind} {media_id!r}.",
-            remediation_hint="Pass project_id explicitly or set NAGARE_PROJECT.",
+            detail=f"project is required to upscale {kind} {media_id!r}.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
         )
 
     profile_dir = settings.profile_subdir(resolved)
@@ -449,8 +475,15 @@ async def _run_upscale(
             settings=settings,
         ) as client,
     ):
+        resolved_proj = await resolve_project(
+            client,
+            profile=resolved,
+            project=project,
+            allow_create=False,
+            allow_recent=False,
+        )
         credits_before = await read_credit_balance(client)
-        target = await upscale(client, resolved_project, out_path)
+        target = await upscale(client, resolved_proj.project_id, out_path)
         credits_after = await read_credit_balance(client)
 
     spend = record_spend(
@@ -459,14 +492,14 @@ async def _run_upscale(
         credits_before=credits_before,
         credits_after=credits_after,
         model=scale_label,
-        project_id=resolved_project,
+        project_id=resolved_proj.project_id,
         media_id=media_id,
     )
     target_path = Path(str(target))
     return {
         "status": "ok",
         "media_id": media_id,
-        "project_id": resolved_project,
+        **resolved_proj.result_fields(),
         "scale": scale_label,
         "path": str(target),
         "size_bytes": target_path.stat().st_size if target_path.exists() else 0,
@@ -521,7 +554,6 @@ async def image_svg(  # noqa: PLR0913
         await enforce_generation_rate_limit("image_svg")
     settings = get_settings()
     target_dir = out_dir or image_output_dir(settings.output_dir)
-    resolved_project = project or settings.project_for(resolved)
     profile_dir = settings.profile_subdir(resolved)
     resolved_aspect = ImageAspect.from_cli(aspect.strip().lower())
 
@@ -530,23 +562,36 @@ async def image_svg(  # noqa: PLR0913
         FlowApiClient(profile_dir=profile_dir, out_dir=settings.output_dir) as client,
     ):
         if media_id is not None:
-            return await client.download_svg(
+            project_info = None
+            if effective_project_ref(project, resolved) is not None:
+                project_info = await resolve_project(
+                    client,
+                    profile=resolved,
+                    project=project,
+                    allow_create=False,
+                    allow_recent=False,
+                )
+            res = await client.download_svg(
                 media_id=media_id,
-                project_id=resolved_project,
+                project_id=project_info.project_id if project_info else None,
                 out_path=out_file,
                 out_dir=target_dir,
                 save_layers=save_layers,
             )
+            if project_info is not None:
+                return {**res, **project_info.result_fields(project_id=res.get("project_id"))}
+            return res
         assert prompt is not None
         credits_before = await read_credit_balance(client)
-        resolved_project = await resolve_or_create_project(
+        project_info = await resolve_project(
             client,
-            project_id=resolved_project,
-            project_name=None,
-            fallback_title=slugify_project_name(prompt),
+            profile=resolved,
+            project=project,
+            allow_create=True,
+            allow_recent=True,
         )
         res = await client.generate_svg(
-            project_id=resolved_project,
+            project_id=project_info.project_id,
             prompt=prompt,
             aspect=resolved_aspect,
             base_image=base_image,
@@ -561,11 +606,11 @@ async def image_svg(  # noqa: PLR0913
         operation="image_svg",
         credits_before=credits_before,
         credits_after=credits_after,
-        project_id=resolved_project,
+        project_id=project_info.project_id,
         media_id=res.get("media_id"),
         prompt=prompt,
     )
-    return {**res, **spend}
+    return {**res, **project_info.result_fields(project_id=res.get("project_id")), **spend}
 
 
 async def image_layers(
@@ -580,7 +625,12 @@ async def image_layers(
     await enforce_generation_rate_limit("image_layers")
     settings = get_settings()
     target_dir = out_dir or (image_output_dir(settings.output_dir) / "layers")
-    resolved_project = project or settings.project_for(resolved)
+    is_remote = is_media_uuid(source)
+    if is_remote and not effective_project_ref(project, resolved):
+        raise ConfigurationError(
+            detail=f"project is required to decompose media {source!r}.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
+        )
     profile_dir = settings.profile_subdir(resolved)
 
     async with (
@@ -588,14 +638,15 @@ async def image_layers(
         FlowApiClient(profile_dir=profile_dir, out_dir=settings.output_dir) as client,
     ):
         credits_before = await read_credit_balance(client)
-        resolved_project = await resolve_or_create_project(
+        project_info = await resolve_project(
             client,
-            project_id=resolved_project,
-            project_name=None,
-            fallback_title=slugify_project_name(f"layers {Path(source).stem}"),
+            profile=resolved,
+            project=project,
+            allow_create=not is_remote,
+            allow_recent=not is_remote,
         )
         res = await client.decompose_image_layers(
-            project_id=resolved_project,
+            project_id=project_info.project_id,
             source=source,
             prompt=prompt,
             out_dir=target_dir,
@@ -606,11 +657,11 @@ async def image_layers(
         operation="image_layers",
         credits_before=credits_before,
         credits_after=credits_after,
-        project_id=resolved_project,
+        project_id=project_info.project_id,
         media_id=res.get("source_media_id"),
         prompt=prompt,
     )
-    return {**res, **spend}
+    return {**res, **project_info.result_fields(project_id=res.get("project_id")), **spend}
 
 
 # ------------------------------------------------------------------
@@ -638,7 +689,6 @@ async def generate_video(  # noqa: PLR0913
     max_credits: int | None = None,
     profile: str | None = None,
     project: str | None = None,
-    project_name: str | None = None,
     output_file: Path | str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
@@ -680,8 +730,7 @@ async def generate_video(  # noqa: PLR0913
             execute_video_generation,
             profile_name=resolved,
             req=req,
-            project_id=project,
-            project_name=project_name,
+            project=project,
             output_file=out_path,
         ),
         wait=wait,
@@ -734,7 +783,6 @@ async def extend_video(  # noqa: PLR0913
     max_credits: int | None = None,
     profile: str | None = None,
     project: str | None = None,
-    project_name: str | None = None,
     output_file: Path | str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
@@ -757,8 +805,7 @@ async def extend_video(  # noqa: PLR0913
             execute_video_extend,
             profile_name=resolved,
             req=req,
-            project_id=project,
-            project_name=project_name,
+            project=project,
             output_file=out_path,
         ),
         wait=wait,
@@ -777,7 +824,6 @@ async def edit_video(  # noqa: PLR0913
     max_credits: int | None = None,
     profile: str | None = None,
     project: str | None = None,
-    project_name: str | None = None,
     output_file: Path | str | None = None,
     wait: bool = True,
 ) -> dict[str, Any]:
@@ -801,8 +847,7 @@ async def edit_video(  # noqa: PLR0913
             execute_video_edit,
             profile_name=resolved,
             req=req,
-            project_id=project,
-            project_name=project_name,
+            project=project,
             output_file=out_path,
         ),
         wait=wait,
@@ -817,7 +862,7 @@ async def edit_video(  # noqa: PLR0913
 async def download_media(
     *,
     media_id: str,
-    project_id: str | None = None,
+    project: str | None = None,
     out_dir: Path | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
@@ -825,11 +870,11 @@ async def download_media(
     async with profile_lock(resolved):
         result = await recover_media_service(
             media_id=media_id,
-            project_id=project_id,
+            project=project,
             profile=resolved,
             out_dir=out_dir,
         )
-    return {
+    payload: dict[str, Any] = {
         "status": "ok",
         "media_id": result.media_id,
         "workflow_id": result.workflow_id,
@@ -838,18 +883,21 @@ async def download_media(
         "path": str(result.path),
         "size_bytes": result.bytes,
     }
+    if result.project_name:
+        payload["project_name"] = result.project_name
+    return payload
 
 
 async def trash_media(
     *,
     media_id: str,
-    project_id: str | None = None,
+    project: str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
     async with profile_lock(resolved):
         res = await trash_media_service(
-            media_id, profile=resolved, project_id=project_id, route="media.trash"
+            media_id, profile=resolved, project=project, route="media.trash"
         )
     return res.as_json()
 
@@ -857,13 +905,13 @@ async def trash_media(
 async def restore_media(
     *,
     media_id: str,
-    project_id: str | None = None,
+    project: str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
     async with profile_lock(resolved):
         res = await restore_media_service(
-            media_id, profile=resolved, project_id=project_id, route="media.restore"
+            media_id, profile=resolved, project=project, route="media.restore"
         )
     return res.as_json()
 
@@ -874,15 +922,27 @@ async def restore_media(
 
 
 async def list_characters(
-    project: str, *, profile: str | None = None
+    project: str | None, *, profile: str | None = None
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    if not effective_project_ref(project, resolved):
+        raise ConfigurationError(
+            detail="project is required to list characters.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
+        )
     profile_dir = get_settings().profile_subdir(resolved)
     async with profile_lock(resolved), FlowApiClient(profile_dir=profile_dir) as client:
-        chars = await client.list_characters(project)
+        resolved_proj = await resolve_project(
+            client,
+            profile=resolved,
+            project=project,
+            allow_create=False,
+            allow_recent=False,
+        )
+        chars = await client.list_characters(resolved_proj.project_id)
     return {
         "status": "ok",
-        "project_id": project,
+        **resolved_proj.result_fields(),
         "characters": [_character_to_dict(c) for c in chars],
         "count": len(chars),
     }
@@ -891,6 +951,7 @@ async def list_characters(
 async def list_voices(
     project: str | None = None, *, profile: str | None = None
 ) -> dict[str, Any]:
+    resolved_proj = None
     if project is None:
         voices = VOICES
     else:
@@ -900,7 +961,15 @@ async def list_voices(
             profile_lock(resolved),
             FlowApiClient(profile_dir=profile_dir) as client,
         ):
-            voices = tuple(await client.list_voices(project))
+            resolved_proj = await resolve_project(
+                client,
+                profile=resolved,
+                project=project,
+                allow_create=False,
+                allow_recent=False,
+                use_default=False,
+            )
+            voices = tuple(await client.list_voices(resolved_proj.project_id))
     payload: dict[str, Any] = {
         "status": "ok",
         "voices": [
@@ -909,31 +978,45 @@ async def list_voices(
         ],
         "count": len(voices),
     }
-    if project is not None:
-        payload["project_id"] = project
+    if resolved_proj is not None:
+        payload.update(resolved_proj.result_fields())
     return payload
 
 
 async def get_character(
-    project: str,
+    project: str | None,
     *,
     entity_id: str | None = None,
     name: str | None = None,
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    if not effective_project_ref(project, resolved):
+        raise ConfigurationError(
+            detail="project is required to inspect a character.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
+        )
     profile_dir = get_settings().profile_subdir(resolved)
     async with profile_lock(resolved), FlowApiClient(profile_dir=profile_dir) as client:
-        char = await client.get_character(project, entity_id=entity_id, name=name)
+        resolved_proj = await resolve_project(
+            client,
+            profile=resolved,
+            project=project,
+            allow_create=False,
+            allow_recent=False,
+        )
+        char = await client.get_character(
+            resolved_proj.project_id, entity_id=entity_id, name=name
+        )
     return {
         "status": "ok",
-        "project_id": project,
+        **resolved_proj.result_fields(),
         "character": _character_to_dict(char),
     }
 
 
 async def create_character(
-    project: str,
+    project: str | None,
     name: str,
     portrait: Path | str,
     *,
@@ -943,10 +1026,22 @@ async def create_character(
     profile: str | None = None,
 ) -> dict[str, Any]:
     resolved = resolve_profile(profile)
+    if not effective_project_ref(project, resolved):
+        raise ConfigurationError(
+            detail="project is required to create a character.",
+            remediation_hint="Pass 'project' (name or UUID) or set NAGARE_PROJECT.",
+        )
     profile_dir = get_settings().profile_subdir(resolved)
     async with profile_lock(resolved), FlowApiClient(profile_dir=profile_dir) as client:
+        resolved_proj = await resolve_project(
+            client,
+            profile=resolved,
+            project=project,
+            allow_create=False,
+            allow_recent=False,
+        )
         created = await client.create_character_from_files(
-            project,
+            resolved_proj.project_id,
             name=name,
             portrait=portrait,
             body=body,
@@ -955,7 +1050,7 @@ async def create_character(
         )
     return {
         "status": "ok",
-        "project_id": project,
+        **resolved_proj.result_fields(),
         "character": {
             "entity_id": created.entity_id,
             "display_name": name,

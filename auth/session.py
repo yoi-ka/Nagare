@@ -126,6 +126,9 @@ def _origin_of(url: str) -> str:
 async def _verify_flow_workspace(
     ctx: BrowserContext, source: str
 ) -> FlowSessionStatus | None:
+    await ctx.add_init_script(
+        "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
+    )
     page = await ctx.new_page()
     try:
         resp = await page.goto(
@@ -202,15 +205,27 @@ async def verify_flow_profile(
                     source=source,
                     error=type(exc).__name__,
                 )
-                await ctx.add_init_script(
-                    "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
-                )
                 workspace_status = await _verify_flow_workspace(ctx, source)
                 if workspace_status is not None:
                     return workspace_status
                 return FlowSessionStatus(
                     FlowSessionOutcome.VERIFICATION_ERROR, None, source
                 )
+            if not final_url.startswith(_MYACCOUNT_ORIGIN):
+                logger.info(
+                    "auth_myaccount_redirected_probing_workspace",
+                    source=source,
+                    landed=_origin_of(final_url),
+                )
+                workspace_status = await _verify_flow_workspace(ctx, source)
+                if workspace_status is not None:
+                    return workspace_status
+                logger.warning(
+                    "auth_session_not_signed_in",
+                    source=source,
+                    landed=_origin_of(final_url),
+                )
+                return FlowSessionStatus(FlowSessionOutcome.NO_SESSION, None, source)
     except ProfileLockedError:
         raise
     except (PlaywrightError, ProfileEngineDowngradeError) as exc:
@@ -232,12 +247,6 @@ async def verify_flow_profile(
             user_email=None,
             source=source,
         )
-
-    if not final_url.startswith(_MYACCOUNT_ORIGIN):
-        logger.warning(
-            "auth_session_not_signed_in", source=source, landed=_origin_of(final_url)
-        )
-        return FlowSessionStatus(FlowSessionOutcome.NO_SESSION, None, source)
 
     found = _find_emails(page_body)
     email = Counter(found).most_common(1)[0][0] if found else None

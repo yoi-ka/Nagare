@@ -33,6 +33,7 @@ from core import (
 )
 from services import flow_service
 
+from ._texts import SERVER_INSTRUCTIONS
 from .tasks import TasksExtension
 
 log = get_logger()
@@ -42,19 +43,6 @@ log = get_logger()
 # ---------------------------------------------------------------------------
 
 _SERVER_NAME = "nagare"
-
-_SERVER_INSTRUCTIONS = """\
-Discovery: call `list_models` for `model`/`resolution`/`duration`, `character(action="voices")` for `voice`, and `project(action="list")` for `project_id` before calling generate tools — do not guess values.
-Output paths: leave `out_file` and `out_dir` unset by default and read the returned local paths; if set, paths must stay inside the configured output directory (no external absolute paths).
-Projects: omitting `project_id`/`project_name` reuses the configured default project or the most recently active Flow project (creates one only if none exist).
-Credits: Flow generate/upscale/edit tools return `credits_spent` and `credits_remaining` and append to a local monthly ledger (query via `get_credits(history_only=true, since/until=...)` or `nagare://credits/history`); configured `max_credits` is a hard ceiling that caller `max_credits` can only tighten.
-Workflows & limits:
-- Character-consistent video: prefer two steps — generate and inspect keyframes with `generate_image`, then animate with `generate_video(mode="i2v")`.
-- `i2v` prompts: do not use `@Name` mentions; describe the subject's visual traits directly.
-- Concurrency: run `generate_image` and `image_layers` serially to avoid Flow timeouts and rate/risk throttling.
-- `upscale_video`: match the upsampler to the source video's model family (do not apply Veo 3.1 upsamplers to Omni 1.2 Flash outputs).
-- Async (`wait=false`): `tasks/get` and `tasks/cancel` are MCP JSON-RPC protocol methods (`io.modelcontextprotocol/tasks` extension), not MCP tools; keep default `wait=true` unless your client natively supports them.\
-"""
 
 #: Streamable-HTTP mount path. ``/mcp`` is the SDK and ecosystem default.
 HTTP_PATH = "/mcp"
@@ -133,7 +121,7 @@ class NagareMCPServer(MCPServer):
 
 server = NagareMCPServer(
     name=_SERVER_NAME,
-    instructions=_SERVER_INSTRUCTIONS,
+    instructions=SERVER_INSTRUCTIONS,
     cache_hints=_CACHE_HINTS,
     extensions=[tasks_extension],
 )

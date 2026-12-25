@@ -5,7 +5,6 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from core import ConfigurationError
 from flow.schemas import (
     EXTEND_MAX_DURATION,
     EXTEND_MIN_DURATION,
@@ -18,15 +17,17 @@ from flow.schemas import (
     resolve_video_model,
     validate_duration_for_model,
 )
-from services import default_project, flow_service
-from services import resolve_extend_project as resolve_extend_project_service
+from services import effective_project_ref, flow_service
 
+from .._texts import TOOL_DESCRIPTIONS
 from ..server import server
 from ._common import (
     DEFAULT_PROFILE,
     EntityNamesParam,
+    ExistingProjectParam,
     OutDirParam,
     OutFileParam,
+    ProjectParam,
     VideoEntitiesParam,
     WaitParam,
     bad_param,
@@ -154,37 +155,25 @@ def _resolve_ordered_references(
     return ordered, None
 
 
-def _resolve_clip_project(
+def _require_remote_clip_project(
     project: str | None,
-    project_name: str | None,
     resolved_profile: str,
     source_frag: dict[str, str],
     verb: str = "Extending",
-) -> tuple[str | None, dict[str, Any] | None]:
-    try:
-        resolved = resolve_extend_project_service(
-            project_id=project,
-            project_name=project_name,
-            profile_name=resolved_profile,
-            media_id=source_frag.get("source_media_id"),
-        )
-    except ValueError as exc:
-        return None, bad_param("Default Project Belongs To Another Profile", str(exc))
-    except ConfigurationError:
-        return None, bad_param(
+) -> dict[str, Any] | None:
+    if source_frag.get("source_media_id") and not effective_project_ref(
+        project, resolved_profile
+    ):
+        return bad_param(
             "Missing Project",
-            f"{verb} an existing Flow media UUID requires 'project_id'.",
+            f"{verb} an existing Flow media UUID requires 'project'.",
         )
-    return resolved, None
+    return None
 
 
 @server.tool(
     name="generate_video",
-    description=(
-        "Generate a video (mode: t2v/i2v/r2v; aspect: 9:16/16:9). "
-        "i2v uses initial_frame/end_frame; r2v uses reference_images or "
-        "reference_entities + reference_entity_names. Set max_credits to cap billed quote."
-    ),
+    description=TOOL_DESCRIPTIONS["generate_video"],
 )
 @guarded
 async def generate_video(  # NOSONAR
@@ -202,13 +191,12 @@ async def generate_video(  # NOSONAR
     count: int = 1,
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     profile: str = DEFAULT_PROFILE,
-    project_id: str | None = None,
-    project_name: str | None = None,
+    project: ProjectParam = None,
     out_file: OutFileParam = None,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
     """生成视频（t2v/i2v/r2v），支持帧图/参考图与积分上限校验。"""
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if max_credits is not None and max_credits < 0:
         return bad_param("Invalid max_credits", "max_credits must be >= 0.")
@@ -258,8 +246,6 @@ async def generate_video(  # NOSONAR
         return media_err
     assert media is not None
 
-    project_id = default_project(project_id, project_name, resolved_profile)
-
     log.info(
         "mcp.tool.generate_video",
         prompt=prompt[:80],
@@ -286,8 +272,7 @@ async def generate_video(  # NOSONAR
         reference_entity_names=reference_entity_names or (),
         max_credits=max_credits,
         profile=resolved_profile,
-        project=project_id,
-        project_name=project_name,
+        project=project,
         output_file=output,
         wait=wait,
     )
@@ -295,17 +280,14 @@ async def generate_video(  # NOSONAR
 
 @server.tool(
     name="upscale_video",
-    description=(
-        "Upscale or export a Flow video by media_id to '4k' (Ultra; spends credits), "
-        "'1080p', '720p', or '270p' (GIF). Set max_credits to cap billed quote."
-    ),
+    description=TOOL_DESCRIPTIONS["upscale_video"],
 )
 @guarded
 async def upscale_video(
     media_id: str,
     scale: str = "1080p",
     max_credits: Annotated[int | None, Field(ge=0)] = None,
-    project_id: str | None = None,
+    project: ExistingProjectParam = None,
     out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
@@ -317,7 +299,7 @@ async def upscale_video(
         )
     if max_credits is not None and max_credits < 0:
         return bad_param("Invalid max_credits", "max_credits must be >= 0.")
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if out_dir is not None and out_file is not None:
         return bad_param(
@@ -350,7 +332,7 @@ async def upscale_video(
         media_id=media_id,
         scale=scale_label,
         max_credits=max_credits,
-        project=project_id,
+        project=project,
         out_dir=safe_out_dir,
         out_file=safe_out_file,
         profile=resolved,
@@ -359,11 +341,7 @@ async def upscale_video(
 
 @server.tool(
     name="extend_video",
-    description=(
-        "Extend a local video or Flow clip UUID by 3-10s, with optional 0-3 "
-        "reference_images, aspect (9:16/16:9), and max_credits cap. "
-        "Clip UUIDs require project_id."
-    ),
+    description=TOOL_DESCRIPTIONS["extend_video"],
 )
 @guarded
 async def extend_video(  # noqa: PLR0913
@@ -376,15 +354,14 @@ async def extend_video(  # noqa: PLR0913
     aspect: str | None = None,
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     profile: str = DEFAULT_PROFILE,
-    project_id: str | None = None,
-    project_name: str | None = None,
+    project: ProjectParam = None,
     out_file: OutFileParam = None,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
     """续写本地视频或 Flow 视频片段。"""
     if not prompt.strip():
         return bad_param("Invalid Prompt", "prompt must not be empty.")
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if isinstance(output := resolve_out_file(out_file), dict):
         return output
@@ -407,10 +384,11 @@ async def extend_video(  # noqa: PLR0913
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
-    project_id, proj_err = _resolve_clip_project(
-        project_id, project_name, resolved_profile, source_frag
-    )
-    if proj_err is not None:
+    if (
+        proj_err := _require_remote_clip_project(
+            project, resolved_profile, source_frag
+        )
+    ) is not None:
         return proj_err
 
     return await flow_service.extend_video(
@@ -422,8 +400,7 @@ async def extend_video(  # noqa: PLR0913
         aspect=aspect,
         max_credits=max_credits,
         profile=resolved_profile,
-        project=project_id,
-        project_name=project_name,
+        project=project,
         output_file=output,
         wait=wait,
     )
@@ -431,11 +408,7 @@ async def extend_video(  # noqa: PLR0913
 
 @server.tool(
     name="edit_video",
-    description=(
-        "Edit a local video or Flow clip UUID with a prompt, optional 0-5 reference_images, "
-        "aspect (16:9/9:16), resolution (360p/720p), and max_credits cap. "
-        "Clip UUIDs require project_id."
-    ),
+    description=TOOL_DESCRIPTIONS["edit_video"],
 )
 @guarded
 async def edit_video(
@@ -447,13 +420,12 @@ async def edit_video(
     resolution: str | None = None,
     max_credits: Annotated[int | None, Field(ge=0)] = None,
     profile: str = DEFAULT_PROFILE,
-    project_id: str | None = None,
-    project_name: str | None = None,
+    project: ProjectParam = None,
     out_file: OutFileParam = None,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
     """编辑本地视频或 Flow 视频片段。"""
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if isinstance(output := resolve_out_file(out_file), dict):
         return output
@@ -492,10 +464,11 @@ async def edit_video(
     resolved_profile = resolve_and_validate_profile(profile)
     if isinstance(resolved_profile, dict):
         return resolved_profile
-    project_id, proj_err = _resolve_clip_project(
-        project_id, project_name, resolved_profile, source_frag, verb="Editing"
-    )
-    if proj_err is not None:
+    if (
+        proj_err := _require_remote_clip_project(
+            project, resolved_profile, source_frag, verb="Editing"
+        )
+    ) is not None:
         return proj_err
 
     return await flow_service.edit_video(
@@ -508,8 +481,7 @@ async def edit_video(
         resolution=norm_res,
         max_credits=max_credits,
         profile=resolved_profile,
-        project=project_id,
-        project_name=project_name,
+        project=project,
         output_file=output,
         wait=wait,
     )

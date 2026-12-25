@@ -3,7 +3,6 @@
 from pathlib import Path
 from typing import Any
 
-from core import get_settings
 from flow.schemas import (
     ImageAspect,
     ImageResolution,
@@ -12,15 +11,18 @@ from flow.schemas import (
     is_media_uuid,
     resolve_image_model,
 )
-from services import default_project, flow_service
+from services import effective_project_ref, flow_service
 
+from .._texts import TOOL_DESCRIPTIONS
 from ..server import server
 from ._common import (
     DEFAULT_PROFILE,
     EntityNamesParam,
+    ExistingProjectParam,
     ImageEntitiesParam,
     OutDirParam,
     OutFileParam,
+    ProjectParam,
     WaitParam,
     bad_param,
     guarded,
@@ -71,11 +73,7 @@ def _validate_image_resolution(
 
 @server.tool(
     name="generate_image",
-    description=(
-        "Generate 1-4 images (defaults to account's default model; see list_models). "
-        "Supports @AssetName mentions, reference_images (local paths or same-project UUIDs), "
-        "and reference_entities + reference_entity_names."
-    ),
+    description=TOOL_DESCRIPTIONS["generate_image"],
 )
 @guarded
 async def generate_image(
@@ -87,15 +85,14 @@ async def generate_image(
     reference_entities: ImageEntitiesParam = None,
     reference_entity_names: EntityNamesParam = None,
     profile: str = DEFAULT_PROFILE,
-    project_id: str | None = None,
-    project_name: str | None = None,
+    project: ProjectParam = None,
     thinking_level: str | None = None,
     resolution: str | None = None,
     out_file: OutFileParam = None,
     wait: WaitParam = True,
 ) -> dict[str, Any]:
     """生成 1-4 张图片，可选参考图、角色提及与分辨率/思考深度设置。"""
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if isinstance(output := resolve_out_file(out_file), dict):
         return output
@@ -127,7 +124,6 @@ async def generate_image(
             )
         except ValueError as exc:
             return bad_param("Invalid Image Model", str(exc))
-    project_id = default_project(project_id, project_name, resolved_profile)
 
     log.info(
         "mcp.tool.generate_image",
@@ -150,8 +146,7 @@ async def generate_image(
         thinking_level=thinking_level,
         resolution=resolution,
         profile=resolved_profile,
-        project=project_id,
-        project_name=project_name,
+        project=project,
         output_file=output,
         wait=wait,
     )
@@ -159,15 +154,13 @@ async def generate_image(
 
 @server.tool(
     name="upscale_image",
-    description=(
-        "Upscale a Flow image by media_id to '2k' or '4k' (4k requires Ultra; credit-free)."
-    ),
+    description=TOOL_DESCRIPTIONS["upscale_image"],
 )
 @guarded
 async def upscale_image(
     media_id: str,
     scale: str = "2k",
-    project_id: str | None = None,
+    project: ExistingProjectParam = None,
     out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
@@ -177,7 +170,7 @@ async def upscale_image(
         return bad_param(
             "Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID"
         )
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
     if out_dir is not None and out_file is not None:
         return bad_param(
@@ -205,7 +198,7 @@ async def upscale_image(
     return await flow_service.upscale_image(
         media_id=media_id,
         scale=scale,
-        project=project_id,
+        project=project,
         out_dir=safe_out_dir,
         out_file=safe_out_file,
         profile=resolved,
@@ -214,10 +207,7 @@ async def upscale_image(
 
 @server.tool(
     name="image_svg",
-    description=(
-        "Generate a layered editable-text SVG or download an existing one by media_id "
-        "(provide exactly one of prompt or media_id)."
-    ),
+    description=TOOL_DESCRIPTIONS["image_svg"],
 )
 @guarded
 async def image_svg(  # noqa: PLR0913
@@ -227,7 +217,7 @@ async def image_svg(  # noqa: PLR0913
     reference_images: list[str] | None = None,
     aspect: str = "1:1",
     save_layers: bool = False,
-    project_id: str | None = None,
+    project: ProjectParam = None,
     out_dir: OutDirParam = None,
     out_file: OutFileParam = None,
     profile: str = DEFAULT_PROFILE,
@@ -254,7 +244,7 @@ async def image_svg(  # noqa: PLR0913
     except ValueError as exc:
         return bad_param("Invalid Aspect", str(exc))
 
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
 
     if isinstance(safe_out_dir := resolve_out_dir(out_dir), dict):
@@ -281,7 +271,7 @@ async def image_svg(  # noqa: PLR0913
         reference_images=reference_images or (),
         aspect=aspect,
         save_layers=save_layers,
-        project=project_id,
+        project=project,
         out_dir=safe_out_dir,
         out_file=safe_out_file,
         profile=resolved_profile,
@@ -290,15 +280,13 @@ async def image_svg(  # noqa: PLR0913
 
 @server.tool(
     name="image_layers",
-    description=(
-        "Decompose a local image file or Flow image UUID into separated raster layers."
-    ),
+    description=TOOL_DESCRIPTIONS["image_layers"],
 )
 @guarded
 async def image_layers(
     source: str,
     prompt: str | None = None,
-    project_id: str | None = None,
+    project: ProjectParam = None,
     out_dir: OutDirParam = None,
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
@@ -307,7 +295,7 @@ async def image_layers(
     if not clean_source:
         return bad_param("Invalid Source", "source must not be empty.")
 
-    if (proj_err := validate_project(project_id)) is not None:
+    if (proj_err := validate_project(project)) is not None:
         return proj_err
 
     if isinstance(safe_out_dir := resolve_out_dir(out_dir), dict):
@@ -317,18 +305,19 @@ async def image_layers(
     if isinstance(resolved_profile, dict):
         return resolved_profile
 
-    resolved_project = project_id or get_settings().project_for(resolved_profile)
-    if is_media_uuid(clean_source) and not resolved_project:
+    if is_media_uuid(clean_source) and not effective_project_ref(
+        project, resolved_profile
+    ):
         return bad_param(
             "Project Required",
-            f"Decomposing media {clean_source!r} requires 'project_id'.",
+            f"Decomposing media {clean_source!r} requires 'project'.",
         )
 
     log.info("mcp.tool.image_layers", profile=resolved_profile)
     return await flow_service.image_layers(
         source=clean_source,
         prompt=prompt,
-        project=resolved_project,
+        project=project,
         out_dir=safe_out_dir,
         profile=resolved_profile,
     )
