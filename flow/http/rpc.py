@@ -1,7 +1,6 @@
 """Unified browser-page ``batchexecute`` RPC helpers."""
 
 import asyncio
-import re
 from typing import Any, cast
 
 from playwright.async_api import Error as PlaywrightError
@@ -9,6 +8,7 @@ from playwright.async_api import Page
 
 from core import (
     CONTENT_SAFETY_REASONS,
+    UUID_RE,
     AuthExpiredError,
     ContentPolicyError,
     FlowApiError,
@@ -45,9 +45,6 @@ CREATE_PROJECT_RPC = "jHPbke"
 RENAME_PROJECT_RPC = "o8DA4"
 LIST_PROJECTS_RPC = "UpteDb"
 DELETE_PROJECT_RPC = "QI2zvc"
-_UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I
-)
 
 mint_recaptcha = mint_page_recaptcha
 
@@ -323,7 +320,7 @@ async def create_project_direct(page: Page, title: str) -> ProjectInfo:
     )
     reply = frame if isinstance(frame, list) else []
     project_id: object = reply[0] if reply else None
-    if not isinstance(project_id, str) or not _UUID_RE.fullmatch(project_id):
+    if not isinstance(project_id, str) or not UUID_RE.fullmatch(project_id):
         raise WireFormatError(
             detail=f"{CREATE_PROJECT_RPC} reply carried no project id: {str(frame)[:200]}",
             route=f"batchexecute:{CREATE_PROJECT_RPC}",
@@ -350,7 +347,7 @@ async def list_projects_direct(page: Page, *, limit: int = 21) -> list[ProjectIn
         if not (isinstance(row, list) and row):
             continue
         pid = row[0]
-        if not isinstance(pid, str) or not _UUID_RE.fullmatch(pid):
+        if not isinstance(pid, str) or not UUID_RE.fullmatch(pid):
             continue
         meta = row[1] if len(row) > 1 and isinstance(row[1], list) else []
         title = str(meta[0]) if meta and meta[0] is not None else ""

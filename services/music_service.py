@@ -1,13 +1,13 @@
 """Flow Music 业务服务层（纯 HTTP，不占用 Flow 浏览器锁）。"""
 
 import asyncio
-import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import auth
 from core import (
+    UUID_RE,
     ConfigurationError,
     FlowApiError,
     get_logger,
@@ -131,12 +131,7 @@ async def _resolve_ref_clips(
     uploaded_clip_ids: list[str] = []
     for item in items:
         clean = item.strip()
-        try:
-            uuid.UUID(clean)
-            is_clip_id = True
-        except ValueError:
-            is_clip_id = False
-        if is_clip_id:
+        if UUID_RE.fullmatch(clean):
             clips.append(await client.get_clip(clean))
         else:
             uploaded = await upload_reference_audio(
@@ -298,18 +293,10 @@ async def generate_music(
         if isinstance(reference_audio, str)
         else list(reference_audio or [])
     )
-    if remove_vocals:
-        has_local_audio = False
-        for item in ref_items:
-            try:
-                uuid.UUID(item.strip())
-            except ValueError:
-                has_local_audio = True
-                break
-        if not has_local_audio:
-            raise ConfigurationError(
-                "remove_vocals=True requires at least one local file path in reference_audio."
-            )
+    if remove_vocals and all(UUID_RE.fullmatch(item.strip()) for item in ref_items):
+        raise ConfigurationError(
+            "remove_vocals=True requires at least one local file path in reference_audio."
+        )
 
     async def _run(client: FlowMusicClient, resolved: str) -> dict[str, Any]:
         credits_before = await _read_music_credit_balance(client)

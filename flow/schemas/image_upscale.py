@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
-from .video import is_media_uuid
+from core import UUID_RE
 
 __all__ = [
     "TargetResolution",
@@ -52,13 +52,13 @@ class UpsampleImageRequest:
     target_resolution: TargetResolution
 
     def __post_init__(self) -> None:
-        if not is_media_uuid(self.media_id):
+        if not UUID_RE.fullmatch(self.media_id):
             msg = (
                 f"UpsampleImageRequest.media_id must be a bare UUID "
                 f"(8-4-4-4-12 hex, no whitespace); got {self.media_id!r}"
             )
             raise ValueError(msg)
-        if not is_media_uuid(self.project_id):
+        if not UUID_RE.fullmatch(self.project_id):
             msg = (
                 f"UpsampleImageRequest.project_id must be a bare UUID "
                 f"(8-4-4-4-12 hex, no whitespace); got {self.project_id!r}"

@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import json
-import re
 import time
 import uuid
 from collections.abc import Callable
@@ -15,6 +14,7 @@ from urllib.parse import quote
 from playwright.async_api import Page
 
 from core import (
+    UUID_RE,
     ConfigurationError,
     FlowApiError,
     TransportTimeoutError,
@@ -73,9 +73,6 @@ __all__ = [
 
 log = get_logger(__name__)
 
-_UUID_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-)
 _INPUT_HINT = "Correct the inputs and re-run; nothing was uploaded or charged."
 _EXTEND_RECONCILE_HINT = (
     "Flow may have accepted this video extend before the error. "
@@ -245,9 +242,9 @@ def _parse_scotty_upload_reply(raw: str, *, project_id: str) -> tuple[str, str]:
     )
     if (
         not isinstance(media_id, str)
-        or not _UUID_RE.fullmatch(media_id)
+        or not UUID_RE.fullmatch(media_id)
         or not isinstance(workflow_id, str)
-        or not _UUID_RE.fullmatch(workflow_id)
+        or not UUID_RE.fullmatch(workflow_id)
         or workflow_id.lower() == project_id.lower()
     ):
         raise WireFormatError(

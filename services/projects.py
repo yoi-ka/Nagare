@@ -5,9 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core import ConfigurationError, get_logger, get_settings
+from core import UUID_RE, ConfigurationError, get_logger, get_settings
 from flow.client import FlowApiClient
-from flow.schemas import ProjectInfo, is_media_uuid
+from flow.schemas import ProjectInfo
 
 log = get_logger(__name__)
 
@@ -152,7 +152,7 @@ async def resolve_project(
     """解析项目引用（UUID 或项目名）；重名先强刷再报错，未传时按需复用最近项目或新建。"""
     raw = effective_project_ref(project, profile, use_default=use_default)
     if raw is not None:
-        if is_media_uuid(raw):
+        if UUID_RE.fullmatch(raw):
             return ResolvedProject(
                 project_id=raw,
                 title=lookup_cached_project_title(profile, raw),

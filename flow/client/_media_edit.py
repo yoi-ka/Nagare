@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from core import (
+    UUID_RE,
     ConfigurationError,
     adjust_key_extension,
     extension_from_magic,
@@ -32,7 +33,6 @@ from ..schemas import (
     ImageAspect,
     TargetResolution,
     UpsampleImageRequest,
-    is_media_uuid,
 )
 from ._generation import (
     GenerationSurface,
@@ -230,7 +230,7 @@ class MediaEditSurface(GenerationSurface):
 
     async def _resolve_media_input(self, project_id: str, item: str | Path) -> str:
         """Return a Flow media UUID directly, or upload a local image file into *project_id*."""
-        if isinstance(item, str) and is_media_uuid(item.strip()):
+        if isinstance(item, str) and UUID_RE.fullmatch(item.strip()):
             return item.strip()
         local_path = Path(item)
         if not local_path.is_file():

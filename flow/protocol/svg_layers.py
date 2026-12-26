@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from core import WireFormatError
+from core import UUID_RE, WireFormatError
 
-from ..schemas import ImageAspect, is_media_uuid
+from ..schemas import ImageAspect
 from ._json import as_list, at, full_size_media_url, https_url
 from .frame_builder import ASPECT_WIRE
 
@@ -22,9 +22,6 @@ IMAGE_EXTRACT_APPLET_ID = "619edd60-ed09-4302-a567-2acbd7a59006"
 MAX_SVG_REFERENCES = 14
 RECAPTCHA_ACTION = "IMAGE_GENERATION"
 
-_UUID_IN_TEXT_RE = re.compile(
-    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-)
 _SVG_ROOT_RE = re.compile(r"^<svg(?=[\s/>])(?:\"[^\"<]*\"|'[^'<]*'|[^<>\"'])*>")
 _IMAGE_TAG_RE = re.compile(
     r"<(?:[A-Za-z_][\w.-]*:)?(?:image|feImage)(?=[\s/>])(?:\"[^\"<]*\"|'[^'<]*'|[^<>\"'])*>"
@@ -103,14 +100,14 @@ def build_generate_svg_payload(
     if not clean_prompt:
         msg = "SVG prompt must be non-empty"
         raise ValueError(msg)
-    if not is_media_uuid(project_id):
+    if not UUID_RE.fullmatch(project_id):
         msg = f"project_id must be a Flow UUID, got {project_id!r}"
         raise ValueError(msg)
-    if base_media_id is not None and not is_media_uuid(base_media_id):
+    if base_media_id is not None and not UUID_RE.fullmatch(base_media_id):
         msg = f"base_media_id must be a Flow UUID, got {base_media_id!r}"
         raise ValueError(msg)
     for ref_id in reference_media_ids:
-        if not is_media_uuid(ref_id):
+        if not UUID_RE.fullmatch(ref_id):
             msg = f"reference media id must be a Flow UUID, got {ref_id!r}"
             raise ValueError(msg)
 
@@ -144,7 +141,7 @@ def build_generate_svg_payload(
 
 def build_get_layered_svg_payload(media_id: str) -> list[Any]:
     """构建 ``IeYTke`` 获取已有分层 SVG 请求体。"""
-    if not is_media_uuid(media_id):
+    if not UUID_RE.fullmatch(media_id):
         msg = f"media_id must be a Flow UUID, got {media_id!r}"
         raise ValueError(msg)
     return [media_id]
@@ -158,10 +155,10 @@ def build_decompose_layers_payload(
     prompt: str | None = None,
 ) -> list[Any]:
     """构建 ``b7qELb`` 图像拆层请求体（固定 4 槽位，不传 int seed）。"""
-    if not is_media_uuid(media_id):
+    if not UUID_RE.fullmatch(media_id):
         msg = f"media_id must be a Flow UUID, got {media_id!r}"
         raise ValueError(msg)
-    if not is_media_uuid(project_id):
+    if not UUID_RE.fullmatch(project_id):
         msg = f"project_id must be a Flow UUID, got {project_id!r}"
         raise ValueError(msg)
     clean_prompt = prompt.strip() if prompt and prompt.strip() else None
@@ -203,7 +200,7 @@ def _parse_svg_layers(raw: object) -> tuple[SvgLayerAsset, ...]:
 def _uuid_from_uri(uri: str | None) -> str:
     if not uri:
         return ""
-    match = _UUID_IN_TEXT_RE.search(uri)
+    match = UUID_RE.search(uri)
     return match.group(0) if match else ""
 
 

@@ -1,6 +1,5 @@
 import json
 import os
-import re
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -67,8 +66,8 @@ def _validate_project_id(v: object) -> str | None:
         v = v.strip()
     if v is None or v == "":
         return None
-    if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9\-]{1,128}", v):
-        msg = "project must be a Flow project id: 1-128 letters, digits, or hyphens"
+    if not isinstance(v, str) or not paths.UUID_RE.fullmatch(v):
+        msg = "project must be a valid Flow project UUID"
         raise ValueError(msg)
     return v
 

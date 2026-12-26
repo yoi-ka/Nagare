@@ -9,6 +9,7 @@ from typing import Any
 import auth
 from auth import FlowSessionOutcome, FlowSessionStatus
 from core import (
+    UUID_RE,
     AuthExpiredError,
     ConfigurationError,
     NextAction,
@@ -36,7 +37,6 @@ from flow.schemas import (
     VideoMode,
     VideoModel,
     VideoTier,
-    is_media_uuid,
     resolve_image_model,
     resolve_video_model,
 )
@@ -625,7 +625,7 @@ async def image_layers(
     await enforce_generation_rate_limit("image_layers")
     settings = get_settings()
     target_dir = out_dir or (image_output_dir(settings.output_dir) / "layers")
-    is_remote = is_media_uuid(source)
+    is_remote = bool(UUID_RE.fullmatch(source))
     if is_remote and not effective_project_ref(project, resolved):
         raise ConfigurationError(
             detail=f"project is required to decompose media {source!r}.",

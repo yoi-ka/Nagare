@@ -6,12 +6,11 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from core import WireFormatError, scrub_secrets
+from core import UUID_RE, WireFormatError, scrub_secrets
 
 from ._json import as_list, at, full_size_media_url, https_url
 
 _XSSI_PREFIX = ")]}'"
-_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_\-]{120,}")
 _HEAD_DELIMITERS = " \"',[]"
 _HEAD_SCRUB_CHARS = 4096
@@ -148,7 +147,7 @@ def _is_record(node: list[Any]) -> bool:
     # 槽位 3 可能为 null，仅校验前 3 个 UUID 与槽位 5 的 DETAILS 列表
     if len(node) < 6 or not isinstance(node[5], list):
         return False
-    return all(isinstance(node[i], str) and _UUID_RE.match(node[i]) for i in (0, 1, 2))
+    return all(isinstance(node[i], str) and UUID_RE.fullmatch(node[i]) for i in (0, 1, 2))
 
 
 def find_record(node: object, want: tuple[int, str] | None = None) -> list[Any] | None:
@@ -348,14 +347,14 @@ def image_records(rpcid: str, payload: Any) -> list[ImageGenerationRecord]:
     workflow_meta: dict[str, tuple[str, str | None]] = {}
     lists = _walk_lists(payload)
     for node in lists:
-        if len(node) < 5 or not isinstance(node[0], str) or not _UUID_RE.match(node[0]):
+        if len(node) < 5 or not isinstance(node[0], str) or not UUID_RE.fullmatch(node[0]):
             continue
         meta = as_list(node[3])
         project_id = node[4]
         if (
             meta is None
             or not isinstance(project_id, str)
-            or not _UUID_RE.match(project_id)
+            or not UUID_RE.fullmatch(project_id)
         ):
             continue
         title = meta[0] if meta and isinstance(meta[0], str) else None
@@ -368,9 +367,9 @@ def image_records(rpcid: str, payload: Any) -> list[ImageGenerationRecord]:
         media_id, workflow_id = node[0], node[2]
         if not (
             isinstance(media_id, str)
-            and _UUID_RE.match(media_id)
+            and UUID_RE.fullmatch(media_id)
             and isinstance(workflow_id, str)
-            and _UUID_RE.match(workflow_id)
+            and UUID_RE.fullmatch(workflow_id)
         ):
             continue
         container = as_list(node[6])

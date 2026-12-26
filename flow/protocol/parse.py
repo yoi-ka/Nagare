@@ -1,7 +1,6 @@
 """Generation record parsers for exact or derived record IDs (e.g. ``<uuid>_upsampled``)."""
 
 import base64
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal, cast
@@ -9,6 +8,7 @@ from urllib.parse import urlsplit
 
 from core import (
     CONTENT_SAFETY_REASONS,
+    UUID_RE,
     ContentPolicyError,
     WafRejectionError,
     WireFormatError,
@@ -29,9 +29,6 @@ from .batchexecute import (
 
 log = get_logger(__name__)
 
-_UUID_RE = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I
-)
 _IMAGE_SUBMIT_RPC = "ogiZ0b"
 _UPLOAD_RPC = "maseQ"
 
@@ -438,7 +435,7 @@ def extract_upload_media_id(text: str) -> str | None:
     for rid, payload in parse_frames(text):
         if rid != _UPLOAD_RPC:
             continue
-        m = _UUID_RE.search(str(payload))
+        m = UUID_RE.search(str(payload))
         if m:
             return m.group(0)
     return None

@@ -3,12 +3,12 @@
 from pathlib import Path
 from typing import Any
 
+from core import UUID_RE
 from flow.schemas import (
     ImageAspect,
     ImageResolution,
     TargetResolution,
     ThinkingLevel,
-    is_media_uuid,
     resolve_image_model,
 )
 from services import effective_project_ref, flow_service
@@ -166,7 +166,7 @@ async def upscale_image(
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """将已生成的 Flow 图片超分至 2K 或 4K。"""
-    if not is_media_uuid(media_id):
+    if not UUID_RE.fullmatch(media_id):
         return bad_param(
             "Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID"
         )
@@ -229,7 +229,7 @@ async def image_svg(  # noqa: PLR0913
         return bad_param("Invalid Input", "Provide exactly one of prompt or media_id.")
 
     if clean_media_id is not None:
-        if not is_media_uuid(clean_media_id):
+        if not UUID_RE.fullmatch(clean_media_id):
             return bad_param(
                 "Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID."
             )
@@ -305,7 +305,7 @@ async def image_layers(
     if isinstance(resolved_profile, dict):
         return resolved_profile
 
-    if is_media_uuid(clean_source) and not effective_project_ref(
+    if UUID_RE.fullmatch(clean_source) and not effective_project_ref(
         project, resolved_profile
     ):
         return bad_param(

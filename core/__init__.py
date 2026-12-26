@@ -72,6 +72,7 @@ from .observability import (
     set_log_level,
 )
 from .paths import (
+    UUID_RE,
     extend_output_path,
     get_cookies_path,
     image_output_dir,
@@ -122,6 +123,7 @@ __all__ = [
     "ReferenceNotFoundError",
     "SecurityError",
     "Settings",
+    "UUID_RE",
     "TransportTimeoutError",
     "WafRejectionError",
     "WireFormatError",

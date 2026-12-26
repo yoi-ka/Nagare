@@ -13,6 +13,7 @@ from auth import (
     resolve_profile,
 )
 from core import (
+    UUID_RE,
     GFlowError,
     RateLimitError,
     get_logger,
@@ -20,7 +21,6 @@ from core import (
     is_retryable,
     outcome_members,
 )
-from flow.schemas import is_media_uuid
 from services import TokenBucket, generation_rate_limiter
 
 from .._texts import PARAM_DESCRIPTIONS
@@ -281,7 +281,7 @@ def resolve_image_references(
     refs: list[str] = []
     ref_paths: list[str] = []
     for ref in reference_images:
-        if is_media_uuid(ref):
+        if UUID_RE.fullmatch(ref):
             refs.append(ref)
             continue
         resolved, err = resolve_image_path(
@@ -310,7 +310,7 @@ def resolve_audio_references(
             return None, bad_param(
                 "Invalid Reference Audio", "reference_audio items must not be empty."
             )
-        if is_media_uuid(clean):
+        if UUID_RE.fullmatch(clean):
             resolved_items.append(clean)
             continue
         candidate = Path(clean).expanduser().resolve()

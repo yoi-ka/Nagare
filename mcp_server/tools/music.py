@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
-from flow.schemas import is_media_uuid
+from core import UUID_RE
 from services import music_service
 
 from .._texts import TOOL_DESCRIPTIONS
@@ -106,7 +106,7 @@ async def generate_music(
         if err is not None:
             return err
     if remove_vocals and (
-        not ref_audio_list or all(is_media_uuid(x) for x in ref_audio_list)
+        not ref_audio_list or all(UUID_RE.fullmatch(x) for x in ref_audio_list)
     ):
         return bad_param(
             "Invalid remove_vocals",

@@ -13,6 +13,11 @@ from .errors import (
 )
 
 _SAFE_ID_RE = re.compile(r"^[\w\-]{1,128}$")
+# 整串校验用 fullmatch，文本提取用 search/findall
+UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 
 APP_NAME = "nagare"
 

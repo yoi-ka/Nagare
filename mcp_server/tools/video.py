@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from core import UUID_RE
 from flow.schemas import (
     EXTEND_MAX_DURATION,
     EXTEND_MIN_DURATION,
@@ -13,7 +14,6 @@ from flow.schemas import (
     EditVideoRequest,
     VideoAspect,
     VideoModel,
-    is_media_uuid,
     resolve_video_model,
     validate_duration_for_model,
 )
@@ -74,7 +74,7 @@ def _build_video_media_inputs(
     ):
         if frame is None:
             continue
-        if is_media_uuid(frame):
+        if UUID_RE.fullmatch(frame):
             media[ref_key] = frame
             continue
         resolved, err = resolve_image_path(
@@ -101,7 +101,7 @@ def _validate_video_source(
     """区分 Flow 媒体 UUID 与本地视频文件路径。"""
     if not source.strip():
         return None, bad_param("Invalid Source", "source must not be empty.")
-    if is_media_uuid(source):
+    if UUID_RE.fullmatch(source):
         return {"source_media_id": source}, None
     path = Path(source).expanduser().resolve()
     if not path.is_file():
@@ -140,7 +140,7 @@ def _resolve_ordered_references(
     """按传入顺序将参考图本地路径解析为规范路径。"""
     ordered: list[str] = []
     for ref in reference_images:
-        if is_media_uuid(ref):
+        if UUID_RE.fullmatch(ref):
             return None, bad_param(
                 "Local Path Required",
                 "reference_images requires local file paths when local catalog is disabled.",
@@ -293,7 +293,7 @@ async def upscale_video(
     profile: str = DEFAULT_PROFILE,
 ) -> dict[str, Any]:
     """将已生成的 Flow 视频导出/超分至指定清晰度。"""
-    if not is_media_uuid(media_id):
+    if not UUID_RE.fullmatch(media_id):
         return bad_param(
             "Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID"
         )

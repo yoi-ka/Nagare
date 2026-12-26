@@ -1,9 +1,10 @@
 """视频续写（extend）请求值对象与校验（纯数据模块，无 I/O）。"""
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from core import UUID_RE
 
 __all__ = [
     "EXTEND_MAX_DURATION",
@@ -19,10 +20,6 @@ MAX_EXTEND_REFERENCE_IMAGES = 3
 #: Omni extend 时长滑块范围
 EXTEND_MIN_DURATION = 3
 EXTEND_MAX_DURATION = 10
-
-_UUID_RE = re.compile(
-    r"\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z"
-)
 
 # Flow extend 不支持 1:1 比例
 _ASPECT_WIRE = {
@@ -67,7 +64,7 @@ class MigratedExtendRequest:
         ):
             msg = "provide exactly one of source_video or source_media_id"
             raise ValueError(msg)
-        if self.source_media_id is not None and not _UUID_RE.match(
+        if self.source_media_id is not None and not UUID_RE.fullmatch(
             self.source_media_id
         ):
             msg = f"source_media_id must be a UUID, got {self.source_media_id!r}"

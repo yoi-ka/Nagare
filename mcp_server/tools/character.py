@@ -3,7 +3,8 @@
 from pathlib import Path
 from typing import Any, Literal
 
-from flow.schemas import canonical_voice, is_media_uuid
+from core import UUID_RE
+from flow.schemas import canonical_voice
 from services import effective_project_ref, flow_service
 
 from .._texts import TOOL_DESCRIPTIONS
@@ -24,7 +25,7 @@ def _resolve_character_image(
     raw: str, *, title: str, label: str
 ) -> tuple[Path | str | None, dict[str, Any] | None]:
     clean = raw.strip()
-    if is_media_uuid(clean):
+    if UUID_RE.fullmatch(clean):
         return clean, None
     resolved, bad = resolve_image_path(raw, title=title, label=label)
     if bad is not None or resolved is None:

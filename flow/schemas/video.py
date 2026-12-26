@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .model_catalog import ModelCatalog
 
+from core import UUID_RE
+
 from .model_catalog import normalize_model_key
 
 
@@ -236,16 +238,6 @@ def validate_duration_for_model(
         )
 
 
-_MEDIA_UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    re.IGNORECASE,
-)
-
-
-def is_media_uuid(value: str) -> bool:
-    return _MEDIA_UUID_RE.fullmatch(value) is not None
-
-
 def aspect_choices() -> dict[str, str]:
     return {
         "9:16": Aspect.PORTRAIT.wire(),
@@ -353,7 +345,7 @@ class GenerateVideoRequest:
                 raise ValueError(msg)
             if ref_id is None:
                 continue
-            if not is_media_uuid(ref_id):
+            if not UUID_RE.fullmatch(ref_id):
                 msg = f"{slot}_image_ref_id {ref_id!r} is not a valid media UUID"
                 raise ValueError(msg)
             if any(alt is not None for alt in alternatives):
@@ -462,7 +454,7 @@ class EditVideoRequest:
         if (self.source_video is None) == (self.source_media_id is None):
             msg = "exactly one of source_video or source_media_id must be provided"
             raise ValueError(msg)
-        if self.source_media_id is not None and not is_media_uuid(self.source_media_id):
+        if self.source_media_id is not None and not UUID_RE.fullmatch(self.source_media_id):
             msg = f"source_media_id {self.source_media_id!r} is not a valid Flow media UUID"
             raise ValueError(msg)
         if self.max_credits is not None and (
