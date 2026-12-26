@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2026-12-26
+
+- **Flow Music 默认改为直出**：`generate_music` 默认走直出模式（`direct=true`，支持直接传 `count` 一次生成多首）；需要 AI 制作人对话改歌时传 `direct=false`
+- **模型与配置校验收紧**：移除已下架的 `Nano Banana Pro` 与旧短名别名；`config.json` 与 `NAGARE_PROJECT` 默认项目严格校验为项目 UUID
+
 ## 2026-12-25
 
 > **升级提示**：Flow 工具的项目参数已统一为 `project`；Flow Music 新增 `music_ingredients` 与 `music_video` 工具，封面下载参数更名为 `download_cover`，默认音频格式改为 `mp3`。更新后请重启常驻服务，并重连 MCP 刷新工具列表。

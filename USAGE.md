@@ -47,14 +47,14 @@
 | `browser.proxy` | `null` | 代理地址（`http://`、`https://` 或 `socks5://`） |
 | `browser.window_position` | `"-30000,-30000"` | 有头重试时的窗口坐标 |
 | `browser.engine` | `"playwright"` | 浏览器驱动（`playwright` 或 `patchright`） |
-| `profiles.<name>.*` | `null` | 按账号覆盖 `project`、`max_credits`、`proxy` |
+| `profiles.<name>.*` | `null` | 按账号覆盖 `project`（仅填项目 UUID）、`max_credits`、`proxy` |
 
 ### 环境变量覆写
 
 环境变量（`NAGARE_*`）优先级高于 `config.json`，适合临时覆盖或存放令牌：
 
 - `NAGARE_HOME`：覆盖数据目录路径
-- `NAGARE_PROFILE` / `NAGARE_PROJECT` / `NAGARE_MAX_CREDITS` / `NAGARE_BROWSER_PROXY`：覆盖账号、项目、上限或代理
+- `NAGARE_PROFILE` / `NAGARE_PROJECT` / `NAGARE_MAX_CREDITS` / `NAGARE_BROWSER_PROXY`：覆盖账号、默认项目（仅填项目 UUID）、上限或代理
 - `NAGARE_DISABLED_TOOL_GROUPS` / `NAGARE_NO_SPEND`：按组隐藏工具或开启只读模式
 - `NAGARE_BROWSER_CDP_URL` / `NAGARE_BROWSER_CHANNEL` / `NAGARE_BROWSER_VISIBILITY`：覆盖浏览器连接与运行方式（`none` 可关闭）
 - `NAGARE_DAEMON_TOKEN`：`serve --host` 非本机监听时必填的鉴权令牌
