@@ -7,7 +7,7 @@ Projects: pass name or UUID (duplicates error with candidates; generation create
 Credits & limits: Flow and Flow Music are separate credit pools logged in `nagare://credits/history` (`total_spent_by_pool`; Flow Music deductions may settle with a brief async delay). `get_credits` includes `music_credits` when signed in. Caller `max_credits` can only tighten config. Rate limit: 8 tokens, refills 1 per 20s.
 Workflows:
 - Character-consistent video: generate keyframes with `generate_image`, then animate with `generate_video(mode="i2v")`.
-- Music: `generate_music` defaults to AI co-producer (`direct=false`) and `mp3`.
+- Music: `generate_music` defaults to direct rendering (`direct=true`) and `mp3`; set `direct=false` for AI co-producer chat.
 - Async (`wait=false`): `tasks/get` and `tasks/cancel` are MCP JSON-RPC methods, not tools; keep `wait=true` unless your client supports them.\
 """
 
@@ -99,11 +99,11 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     ),
     # music
     "generate_music": (
-        "Generate or iterate on a Flow Music track (Lyria 4, mp3 default; "
-        "direct=false uses AI co-producer, pass conversation_id to iterate). "
-        "Supports lyrics, style controls, up to 10 reference_audio items, and "
-        "reference_image. Note: upstream chat iteration may merge lyrics section "
-        "tags (e.g. [Chorus])."
+        "Generate a Flow Music track (Lyria 4, direct=true and mp3 default; "
+        "set direct=false for AI co-producer chat, with conversation_id to iterate). "
+        "Supports lyrics, style controls, count (1-4 in direct mode), up to 10 "
+        "reference_audio items, and reference_image. Note: direct=false chat "
+        "iteration may merge lyrics section tags (e.g. [Chorus])."
     ),
     "edit_music": (
         "Edit a Flow Music clip: action='cover' | 'extend' | 'replace' | 'trim' "

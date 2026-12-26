@@ -74,8 +74,14 @@ async def generate_music(
         ),
     ] = False,
     direct: Annotated[
-        bool, Field(description="Bypass AI co-producer chat and render directly.")
-    ] = False,
+        bool,
+        Field(
+            description=(
+                "Render directly without AI co-producer chat (default true; "
+                "set false for conversational iteration)."
+            )
+        ),
+    ] = True,
     count: Annotated[int, Field(ge=1, le=4)] = 1,
     title: str | None = None,
     conversation_id: MusicConversationParam = None,

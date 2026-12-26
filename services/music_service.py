@@ -279,7 +279,7 @@ async def generate_music(
     reference_audio: str | list[str] | None = None,
     reference_image: str | None = None,
     remove_vocals: bool = False,
-    direct: bool = False,
+    direct: bool = True,
     count: int = 1,
     title: str | None = None,
     conversation_id: str | None = None,
