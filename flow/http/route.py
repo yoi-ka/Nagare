@@ -82,7 +82,6 @@ _VIDEO_RESOLUTION_ENUMS: dict[str, int] = {"720p": 1, "360p": 4}
 IMAGE_WIRE_MODELS: dict[ImageModel, str] = {
     ImageModel.NARWHAL: "BELUGA",
     ImageModel.HARBOR_SEAL: "HARBOR_SEAL",
-    ImageModel.GEM_PIX_2: "GEM_PIX_2",
     ImageModel.BELUGA_THINKING_MED: "BELUGA_THINKING_MED",
 }
 

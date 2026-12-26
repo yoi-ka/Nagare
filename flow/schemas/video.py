@@ -69,18 +69,10 @@ MODEL_LABELS: Mapping[VideoModel, str] = MappingProxyType(
 # 供 CLI 别名映射及模型列表枚举复用
 _VIDEO_MODEL_FROM_CLI: dict[str, VideoModel] = {
     "omni_1_2_flash": VideoModel.OMNI_1_2_FLASH,
-    "omni_1_2": VideoModel.OMNI_1_2_FLASH,
-    "omni": VideoModel.OMNI_1_2_FLASH,
-    "flash": VideoModel.OMNI_1_2_FLASH,
     "macaron_cookie": VideoModel.OMNI_1_2_FLASH,
     "veo_3_1_lite": VideoModel.VEO_3_1_LITE,
-    "veo_lite": VideoModel.VEO_3_1_LITE,
-    "lite": VideoModel.VEO_3_1_LITE,
     "veo_3_1_lite_lower_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
     "veo_3_1_lite_low_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
-    "veo_lite_lp": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
-    "lite_lp": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
-    "lower_priority": VideoModel.VEO_3_1_LITE_LOWER_PRIORITY,
 }
 
 

@@ -93,7 +93,6 @@ class Model(StrEnum):
     """图片生成模型枚举。"""
 
     NARWHAL = "NARWHAL"
-    GEM_PIX_2 = "GEM_PIX_2"
     HARBOR_SEAL = "HARBOR_SEAL"
     BELUGA_THINKING_MED = "BELUGA_THINKING_MED"
 
@@ -180,24 +179,12 @@ _ASPECT_FROM_CLI: Mapping[str, Aspect] = MappingProxyType(
 _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
     {
         "nano_banana_2_1": Model.NARWHAL,
-        "nano_banana_2": Model.NARWHAL,
-        "nano_2_1": Model.NARWHAL,
-        "nano2": Model.NARWHAL,
         "beluga": Model.NARWHAL,
-        "beluga_display": Model.NARWHAL,
         "narwhal": Model.NARWHAL,
-        "nano_banana_pro": Model.GEM_PIX_2,
-        "nano_pro": Model.GEM_PIX_2,
-        "gem_pix_2": Model.GEM_PIX_2,
         "nano_banana_2_lite": Model.HARBOR_SEAL,
-        "nano2_lite": Model.HARBOR_SEAL,
-        "nano_lite": Model.HARBOR_SEAL,
         "harbor_seal": Model.HARBOR_SEAL,
         "nano_banana_3": Model.BELUGA_THINKING_MED,
-        "nano_3": Model.BELUGA_THINKING_MED,
-        "nano3": Model.BELUGA_THINKING_MED,
         "beluga_thinking_med": Model.BELUGA_THINKING_MED,
-        "paper_volcano": Model.BELUGA_THINKING_MED,
     },
 )
 
@@ -205,7 +192,6 @@ _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
 MODEL_LABELS: Mapping[Model, str] = MappingProxyType(
     {
         Model.NARWHAL: "Nano Banana 2.1",
-        Model.GEM_PIX_2: "Nano Banana Pro",
         Model.HARBOR_SEAL: "Nano Banana 2 Lite",
         Model.BELUGA_THINKING_MED: "Nano Banana 3",
     },
@@ -216,7 +202,6 @@ MAX_IMAGE_REFERENCES = 14
 _IMAGE_REFERENCE_CAP: Mapping[Model, int] = MappingProxyType(
     {
         Model.NARWHAL: 10,
-        Model.GEM_PIX_2: 10,
         Model.HARBOR_SEAL: 10,
         Model.BELUGA_THINKING_MED: 14,
     },
